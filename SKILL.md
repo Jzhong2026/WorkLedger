@@ -164,20 +164,21 @@ values). A background poll syncs both sources every `SYNC_INTERVAL_MINUTES` (def
 |------|---------|
 | `sync_jira` | Refresh project Jira snapshots and auto work items; returns counts and freshness |
 | `sync_bitbucket` | Refresh my PRs (author or reviewer, last 30 days) across configured repos |
-| `get_project_summary` | One-call briefing data: `key` + `window` (e.g. `7d`) → tickets, PRs, todos, items, counts, `stale`; `scope="mine"` keeps only your tickets/PRs |
+| `get_project_summary` | One-call briefing data: `key` + `window` (e.g. `7d`) → tickets, PRs, todos, items, counts, `stale`; defaults to `scope="mine"`, `scope="all"` for the full project |
 | `get_sync_status` | Last attempt/success, error, and staleness per source |
 
 HTTP equivalents: `POST /api/sync/jira`, `POST /api/sync/bitbucket`, `POST /api/sync` (both),
 `GET /api/sync/status`, `GET /api/summary/project?key=RW&window=7d`, `GET /api/health`
-(database, schema version, freshness), and `GET /api/export?period=week` for Monday→today
+(database, schema version, freshness), and `GET /api/export?period=week` for Monday–Sunday
 Markdown (`export_retrospective` also accepts `period="week"`).
 
-`scope=mine` on `GET /api/summary/project`, `GET /api/export`, and `GET /api/work-review/weekly`
-(or in the `POST /api/work-review/weekly/candidates` body) keeps only tickets assigned to you
-and PRs you authored or review — manual records always stay. Default is `all`; the MCP tools
-`get_project_summary`, `export_retrospective`, and `get_weekly_review` take the same `scope`.
-The web Weekly review page has an **All activity / Mine only** toggle, and AI candidates
-respect the selected scope.
+Daily read surfaces default to `scope=mine`: summary, retrospective, export, weekly,
+insights, and work-item discover. Explicit `scope=all` keeps full-project views. Mine
+includes tickets currently assigned to you, historical participants, your work items, and
+tickets referenced by PRs you authored or reviewed — completed tickets remain after the
+Jira assignee is cleared. Manual records always stay. The MCP tools `get_project_summary`,
+`export_retrospective`, and `get_weekly_review` take the same `scope`; the web Weekly,
+Insights, Retrospective and discover views expose Mine/All toggles.
 
 Scope rules:
 - Jira is project-level (`SYNC_JIRA_PROJECTS`, default `RW,AIP`) minus `SYNC_JIRA_EXCLUDE`
@@ -203,7 +204,18 @@ of 100 issues, up to 5000 total, newest updates first. `truncated: true` means t
 hit; sync then merges one unbounded `assignee = currentUser()` query (deduplicated) so your
 own tickets are never dropped. twg socket failures retry up to twice (1s, then 3s backoff)
 before the error lands in `sync_state`. A full Jira sync can take ~2–3 minutes;
-give `sync_jira` and `POST /api/sync/jira` generous client timeouts.
+give `sync_jira` and `POST /api/sync/jira` generous client timeouts. The Sync chip shows
+**Syncing…** during a run and a `truncated` badge when the Jira cap was hit.
+
+Retrospective, weekly, and export event windows use each event's **activity date**: Jira
+`jira_updated`, Bitbucket `bitbucket_updated`, human `occurred_at`. A MERGED PR therefore
+appears once, in its merge/update week, not also in its creation week. Week exports and the
+weekly review both use Monday–Sunday.
+
+Full-text search indexes Jira keys: `RW-82353` and `82353` both match. Insights and
+`GET /api/events` accept `source=human|jira|bitbucket`; the By source chart links directly
+to the filtered search. Work-item discover stays paginated (`total` is the full count,
+`items` is the current page) and defaults to mine.
 
 For a local IDE, copy `examples/mcp-config.json` (stdio, no network port).
 

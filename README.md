@@ -42,24 +42,34 @@ committed) and restart the server. Sync then also runs in the background every
   (`source_key` `bitbucket-merge:<repo>:pr:<id>`); set
   `SYNC_RECORD_MERGE_ACCOMPLISHMENTS=false` to disable.
 - `GET /api/summary/project?key=RW&window=7d` returns ticket and PR counts, open work items,
-  to-dos, and per-source freshness (`stale`) in one call. `GET /api/health` reports database
-  status, schema version, and the same freshness.
-- `GET /api/export?period=week` exports Monday-through-today Markdown.
+  to-dos, and per-source freshness (`stale`) in one call. It defaults to `scope=mine`; add
+  `scope=all` for the full project. `GET /api/health` reports database status, schema
+  version, and the same freshness.
+- `GET /api/export?period=week` exports Monday–Sunday Markdown (defaults to mine).
+- `GET /api/retrospective?period=week` defaults to mine and groups events by source
+  (`events_by_source`); the web Retrospective page defaults to this week + mine and shows
+  Human / Jira / Bitbucket sections.
 - `GET /api/work-review/weekly` groups the week's evidence by work item, Jira key, or PR;
-  PRs merged within the week appear under their Jira key even if created earlier.
+  PRs appear once, in their activity/merge week, even if created earlier.
   `POST /api/work-review/weekly/candidates` drafts AI highlights from the same records.
-- Add `scope=mine` to `GET /api/summary/project`, `GET /api/export`, and
-  `GET /api/work-review/weekly` (and to the candidates POST body) to keep only tickets
-  assigned to you and PRs you authored or review; manual records always stay. The default
-  `scope=all` keeps the full project view. The MCP tools `get_project_summary`,
-  `export_retrospective`, and `get_weekly_review` accept the same `scope`, and the Weekly
-  review page has an **All activity / Mine only** toggle.
+- Daily read surfaces default to `scope=mine` (summary, retrospective, export, weekly,
+  insights, and discover); explicit `scope=all` keeps full-project views. Mine includes
+  tickets currently assigned to you, historical participants, your work items, and tickets
+  referenced by PRs you authored or reviewed — so completed tickets do not disappear when
+  the Jira assignee is cleared. Manual records always stay. The topbar Weekly and Insights
+  pages and the work-item discover panel expose Mine/All toggles.
+- Insights also supports `source=human|jira|bitbucket` drill-down from the **By source**
+  chart; event search and `GET /api/events` accept the same source filter. Full-text search
+  indexes Jira keys, so `RW-82353` and `82353` both match without `jira_key=`.
 - Events are separated by origin: Insights shows a **By source** chart (human / jira /
   bitbucket) and its type chart counts manual records only; the export renders
-  `Human records`, `Jira snapshots`, and `Bitbucket PRs` subsections; weekly evidence rows
-  carry a source badge.
+  `Human records`, `Jira snapshots`, and `Bitbucket PRs` subsections with activity dates;
+  weekly evidence rows carry a source badge.
+- `GET /api/work-items/discover` stays paginated and defaults to `scope=mine`; `total` is
+  the full count while `items` is the current page (page_size 10 in the web form).
 - The topbar **Sync** chip aggregates per-source freshness (green fresh, amber stale, red
-  error). Click it for last-success times, recent errors, and a **Sync now** button.
+  error) and shows **Syncing…** while a sync runs. Click it for last-success times, recent
+  errors, a `truncated` badge when the Jira cap was hit, and a **Sync now** button.
 
 Local IDE agents reach the same data over stdio MCP; copy `examples/mcp-config.json`.
 

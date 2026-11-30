@@ -31,6 +31,7 @@ function readFilters(query: LocationQuery) {
     project_id: queryText(query, 'project_id') ?? '',
     event_type: queryText(query, 'event_type') ?? '',
     source: readSource(query),
+    scope: queryText(query, 'scope') === 'mine' ? 'mine' as const : 'all' as const,
     root_cause: queryText(query, 'root_cause') ?? '',
   }
 }
@@ -119,6 +120,7 @@ async function search() {
     jira_key: filters.jira_key.trim() || undefined,
     event_type: filters.event_type || undefined,
     source: filters.source ?? undefined,
+    scope: filters.scope,
     project_id: filters.project_id || undefined,
     root_cause: filters.root_cause.trim() || undefined,
   }
@@ -228,6 +230,13 @@ function pageLink(page: number) {
       <label class="field">
         <span class="field-label">Jira key</span>
         <input v-model="filters.jira_key" type="text" placeholder="RW-…" />
+      </label>
+      <label class="field">
+        <span class="field-label">Scope</span>
+        <select v-model="filters.scope">
+          <option value="all">All activity</option>
+          <option value="mine">Mine only</option>
+        </select>
       </label>
       <label class="field">
         <span class="field-label">Source</span>

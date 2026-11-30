@@ -44,11 +44,20 @@ def get_insights(
     date_from: str | None = None,
     date_to: str | None = None,
     project_id: int | None = None,
+    scope: str = "mine",
 ) -> dict:
-    scope = {k: v for k, v in {
+    if scope not in ("all", "mine"):
+        raise ValueError("Scope must be 'all' or 'mine'.")
+    filters = {k: v for k, v in {
         "date_from": date_from, "date_to": date_to, "project_id": project_id,
     }.items() if v is not None}
-    event_where, event_params = _where(scope, "e.occurred_at", "e.project_id")
+    event_where, event_params = _where(filters, "e.occurred_at", "e.project_id")
+    mine_sql, mine_params = (None, [])
+    if scope == "mine":
+        from . import sources
+        mine_sql, mine_params = sources.mine_predicate(conn, alias="e")
+        event_where = f"({event_where}) AND {mine_sql}"
+        event_params.extend(mine_params)
     cause = "NULLIF(TRIM(e.root_cause), '') IS NOT NULL"
     event_counts = conn.execute(
         f"""SELECT COUNT(*) AS events,
@@ -61,11 +70,13 @@ def get_insights(
     ).fetchone()
 
     def chart(
-        select_sql: str, filters: Callable[[sqlite3.Row], dict[str, str | int]],
+        select_sql: str, link_filters: Callable[[sqlite3.Row], dict[str, str | int]],
     ) -> list[dict]:
         rows = conn.execute(select_sql.format(where=event_where), event_params)
         return [
-            {"label": row["label"], "value": row["value"], "filters": {**scope, **filters(row)}}
+            {"label": row["label"], "value": row["value"], "filters": {
+                **filters, "scope": scope, **link_filters(row),
+            }}
             for row in rows
         ]
 
@@ -73,7 +84,7 @@ def get_insights(
         "SELECT e.event_type AS label, COUNT(*) AS value FROM work_events e WHERE {where} "
         "AND COALESCE(e.source_agent, '') NOT IN ('jira-import', 'bitbucket-sync') "
         "GROUP BY e.event_type ORDER BY value DESC, label",
-        lambda row: {"event_type": row["label"]},
+        lambda row: {"event_type": row["label"], "source": "human"},
     )
     by_repo = chart(
         "SELECT COALESCE(NULLIF(e.repo, ''), '(no repo)') AS label, "
@@ -90,7 +101,7 @@ def get_insights(
     by_month = chart(
         "SELECT substr(e.occurred_at, 1, 7) AS label, COUNT(*) AS value FROM work_events e "
         "WHERE {where} GROUP BY label ORDER BY label",
-        lambda row: _month_filters(row["label"], scope),
+        lambda row: _month_filters(row["label"], filters),
     )
     root_causes = chart(
         f"SELECT e.root_cause AS label, COUNT(*) AS value FROM work_events e WHERE {{where}} AND {cause} "
@@ -101,21 +112,27 @@ def get_insights(
         "SELECT CASE WHEN e.source_agent = 'jira-import' THEN 'jira' "
         "WHEN e.source_agent = 'bitbucket-sync' THEN 'bitbucket' ELSE 'human' END AS label, "
         "COUNT(*) AS value FROM work_events e WHERE {where} GROUP BY label ORDER BY value DESC, label",
-        lambda row: {},
+        lambda row: {"source": row["label"]},
     )
 
-    acc_where, acc_params = _where(scope, "a.occurred_at", "e.project_id")
+    acc_where, acc_params = _where(filters, "a.occurred_at", "e.project_id")
+    acc_params.extend(mine_params)
+    if mine_sql:
+        acc_where = f"({acc_where}) AND (e.id IS NULL OR {mine_sql})"
     acc = conn.execute(
         "SELECT COUNT(*) AS total, COUNT(CASE WHEN a.is_highlight = 1 THEN 1 END) AS highlights "
         f"FROM accomplishments a LEFT JOIN work_events e ON a.event_id=e.id WHERE {acc_where}",
         acc_params,
     ).fetchone()
-    case_where, case_params = _where(scope, "c.occurred_at", "e.project_id")
+    case_where, case_params = _where(filters, "c.occurred_at", "e.project_id")
+    case_params.extend(mine_params)
+    if mine_sql:
+        case_where = f"({case_where}) AND (e.id IS NULL OR {mine_sql})"
     cases = conn.execute(
         f"SELECT COUNT(*) FROM cases c LEFT JOIN work_events e ON c.event_id=e.id WHERE {case_where}",
         case_params,
     ).fetchone()[0]
-    todo_where, todo_params = _where(scope, "t.created_at", "COALESCE(t.project_id, e.project_id)")
+    todo_where, todo_params = _where(filters, "t.created_at", "COALESCE(t.project_id, e.project_id)")
     todo_status = [
         dict(row) for row in conn.execute(
             "SELECT t.status AS label, COUNT(*) AS value FROM todos t "
@@ -124,6 +141,7 @@ def get_insights(
         )
     ]
     return {
+        "scope": scope,
         "totals": {
             "events": event_counts["events"],
             "accomplishments": acc["total"],

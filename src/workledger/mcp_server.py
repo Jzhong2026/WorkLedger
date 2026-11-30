@@ -119,13 +119,16 @@ def search_events(
     date_to: str | None = None,
     page: int = 1,
     page_size: int = 20,
+    source: str | None = None,
 ) -> str:
-    """Search work events by keyword (Chinese/English), repo, PR, Jira, type, date range. Returns paginated results."""
+    """Search work events by keyword (Chinese/English), repo, PR, Jira, type, source, date range. Returns paginated results.
+    source: human|jira|bitbucket; omit for all sources.
+    """
     try:
         items, total = events.search_events(
             _conn(), q=q, repo=repo, pr_number=pr_number, jira_key=jira_key,
             event_type=event_type, date_from=date_from, date_to=date_to,
-            page=page, page_size=page_size,
+            page=page, page_size=page_size, source=source,
         )
         pages = (total + page_size - 1) // page_size if total else 0
         return json.dumps({"items": items, "total": total, "page": page, "pages": pages}, ensure_ascii=False)
@@ -525,7 +528,9 @@ def export_narrative(period: str = "year") -> str:
 
 @mcp.tool()
 def get_insights() -> str:
-    """Aggregated insights: totals, events by type/repo/project/month, top root causes, todo status, snapshot count."""
+    """Aggregated insights: totals, events by type/repo/project/month/source, top root causes, todo status, snapshot count.
+    Defaults to scope=mine, which keeps only my events and linked retrospective records.
+    """
     try:
         from .services import insights
         return json.dumps(insights.get_insights(_conn()), ensure_ascii=False)

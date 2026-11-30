@@ -172,6 +172,7 @@ def search_events(
     keywords: list[str] | None = None,
     raw_match: str | None = None,
     scope: str | None = None,
+    source: str | None = None,
 ) -> tuple[list[dict], int]:
     conditions = []
     params: list = []
@@ -183,6 +184,15 @@ def search_events(
         mine_sql, mine_params = sources.mine_predicate(conn)
         conditions.append(mine_sql)
         params.extend(mine_params)
+
+    if source not in (None, "human", "jira", "bitbucket"):
+        raise ValueError("Source must be human, jira, or bitbucket.")
+    if source == "human":
+        conditions.append("COALESCE(source_agent, '') NOT IN ('jira-import', 'bitbucket-sync')")
+    elif source == "jira":
+        conditions.append("source_agent = 'jira-import'")
+    elif source == "bitbucket":
+        conditions.append("source_agent = 'bitbucket-sync'")
 
     if raw_match:
         conditions.append("id IN (SELECT rowid FROM work_events_fts WHERE work_events_fts MATCH ?)")

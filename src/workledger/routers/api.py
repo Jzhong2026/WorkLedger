@@ -79,11 +79,14 @@ def search_events(
     root_cause: str | None = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
+    source: Literal["human", "jira", "bitbucket"] | None = None,
+    scope: Literal["all", "mine"] | None = None,
 ):
     items, total = events.search_events(
         _conn(), q=q, repo=repo, pr_number=pr_number, jira_key=jira_key,
         event_type=event_type, project_id=project_id, root_cause=root_cause,
-        page=page, page_size=page_size, **_date_window(date_from, date_to),
+        page=page, page_size=page_size, source=source, scope=scope,
+        **_date_window(date_from, date_to),
     )
     return _page(items, total, page, page_size)
 
@@ -530,9 +533,12 @@ def get_insights(
     date_from: date | None = None,
     date_to: date | None = None,
     project_id: int | None = Query(None, ge=0),
+    scope: Literal["all", "mine"] = "mine",
 ):
     from ..services import insights
-    return insights.get_insights(_conn(), project_id=project_id, **_date_window(date_from, date_to))
+    return insights.get_insights(
+        _conn(), project_id=project_id, scope=scope, **_date_window(date_from, date_to),
+    )
 
 
 # --- Evidence snapshot ---

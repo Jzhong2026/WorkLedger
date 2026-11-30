@@ -193,6 +193,7 @@ export interface InsightsFilters {
   date_from?: string
   date_to?: string
   project_id?: number | string
+  scope?: 'all' | 'mine'
 }
 
 export interface EventSearchFilters extends InsightsFilters {
@@ -201,6 +202,7 @@ export interface EventSearchFilters extends InsightsFilters {
   pr_number?: number | string
   jira_key?: string
   event_type?: string
+  source?: 'human' | 'jira' | 'bitbucket'
   root_cause?: string
   page?: number
   page_size?: number
@@ -223,6 +225,7 @@ export interface ExpandedSearch extends Paginated<WorkEvent> {
 }
 
 export interface Insights {
+  scope: 'all' | 'mine'
   totals: {
     events: number
     accomplishments: number

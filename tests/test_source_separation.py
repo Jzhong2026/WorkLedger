@@ -17,7 +17,7 @@ def _seed(conn):
 
 def test_insights_by_source_and_human_only_by_type(conn):
     _seed(conn)
-    result = insights.get_insights(conn)
+    result = insights.get_insights(conn, scope="all")
     by_source = {r["label"]: r["value"] for r in result["by_source"]}
     assert by_source == {"jira": 2, "bitbucket": 1, "human": 1}
     by_type = {r["label"]: r["value"] for r in result["by_type"]}

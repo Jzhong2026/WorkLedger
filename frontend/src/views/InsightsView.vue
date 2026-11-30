@@ -14,11 +14,12 @@ const router = useRouter()
 const { data: projects, error: projectsError, run: loadProjects } = useAsync(() => api.listProjects(true))
 
 function filtersFromRoute() {
-  const { date_from, date_to, project_id } = route.query
+  const { date_from, date_to, project_id, scope } = route.query
   return {
     date_from: typeof date_from === 'string' ? date_from : '',
     date_to: typeof date_to === 'string' ? date_to : '',
     project_id: typeof project_id === 'string' ? project_id : '',
+    scope: scope === 'all' ? 'all' as const : 'mine' as const,
   }
 }
 
@@ -36,6 +37,7 @@ async function apply() {
     date_from: filters.date_from || undefined,
     date_to: filters.date_to || undefined,
     project_id: filters.project_id || undefined,
+    scope: filters.scope,
   }
   const target = { name: 'insights', query }
   if (router.resolve(target).fullPath === route.fullPath) {
@@ -108,6 +110,13 @@ function todoLink(row: LabelValue) {
           <option v-for="project in projects ?? []" :key="project.id" :value="String(project.id)">{{ project.name }}</option>
         </select>
       </label>
+      <label class="field">
+        <span class="field-label">Scope</span>
+        <select v-model="filters.scope">
+          <option value="mine">Mine</option>
+          <option value="all">All</option>
+        </select>
+      </label>
     </div>
     <div v-if="projectsError" class="error-banner">
       <span role="alert">Could not load project names. Date filtering is still available.</span>
@@ -142,7 +151,7 @@ function todoLink(row: LabelValue) {
       </section>
       <section class="card chart-card">
         <h2>By source</h2>
-        <ChartBox type="doughnut" :rows="data.by_source" />
+        <ChartBox type="doughnut" :rows="data.by_source" :link-for="eventLink" />
       </section>
       <section class="card chart-card">
         <h2>By repository</h2>

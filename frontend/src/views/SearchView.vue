@@ -15,6 +15,11 @@ function queryText(query: LocationQuery, key: string) {
   return value?.[0] ?? null
 }
 
+function readSource(query: LocationQuery): 'human' | 'jira' | 'bitbucket' | null {
+  const source = queryText(query, 'source')
+  return source === 'human' || source === 'jira' || source === 'bitbucket' ? source : null
+}
+
 function readFilters(query: LocationQuery) {
   return {
     q: queryText(query, 'q') ?? '',
@@ -25,6 +30,7 @@ function readFilters(query: LocationQuery) {
     jira_key: queryText(query, 'jira_key') ?? '',
     project_id: queryText(query, 'project_id') ?? '',
     event_type: queryText(query, 'event_type') ?? '',
+    source: readSource(query),
     root_cause: queryText(query, 'root_cause') ?? '',
   }
 }
@@ -78,7 +84,10 @@ async function loadLocal() {
   aiError.value = ''
   loading.value = 'local'
   try {
-    const result = await api.searchEvents({ ...readFilters(route.query), page: activePage(route.query) })
+    const applied = readFilters(route.query)
+    const result = await api.searchEvents({
+      ...applied, source: applied.source ?? undefined, page: activePage(route.query),
+    })
     if (current === request) results.value = result
   } catch (error) {
     if (current !== request) return
@@ -94,7 +103,8 @@ watch(() => route.query, query => {
   const applied = readFilters(query)
   Object.assign(filters, applied)
   advanced.value ||= applied.repo !== null || Boolean(
-    applied.project_id || applied.pr_number || applied.jira_key || applied.event_type || applied.root_cause,
+    applied.project_id || applied.pr_number || applied.jira_key || applied.event_type ||
+    applied.source !== null || applied.root_cause,
   )
   void loadLocal()
 }, { immediate: true })
@@ -108,6 +118,7 @@ async function search() {
     pr_number: filters.pr_number || undefined,
     jira_key: filters.jira_key.trim() || undefined,
     event_type: filters.event_type || undefined,
+    source: filters.source ?? undefined,
     project_id: filters.project_id || undefined,
     root_cause: filters.root_cause.trim() || undefined,
   }
@@ -217,6 +228,15 @@ function pageLink(page: number) {
       <label class="field">
         <span class="field-label">Jira key</span>
         <input v-model="filters.jira_key" type="text" placeholder="RW-…" />
+      </label>
+      <label class="field">
+        <span class="field-label">Source</span>
+        <select v-model="filters.source">
+          <option :value="null">All sources</option>
+          <option value="human">Human</option>
+          <option value="jira">Jira</option>
+          <option value="bitbucket">Bitbucket</option>
+        </select>
       </label>
       <label class="field">
         <span class="field-label">Event type</span>

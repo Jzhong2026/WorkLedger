@@ -217,7 +217,7 @@ const outcomeLabels: Record<LessonOutcome, string> = {
       For <RouterLink :to="{ name: 'work-item', params: { id: workContext.item.id } }">{{ workContext.item.title }}</RouterLink>
     </p>
     <p v-if="contextError" class="meta">Work item details are unavailable. You can still search by topic.</p>
-    <form class="form-card inline-form" @submit.prevent="findLessons">
+    <form class="form-card inline-form recall-form" @submit.prevent="findLessons">
       <label class="field flex-field">
         <span class="field-label">Work description or topic</span>
         <input v-model="query" maxlength="3000" placeholder="e.g. verify fuzzy matching in a pick list" />
@@ -383,11 +383,11 @@ const outcomeLabels: Record<LessonOutcome, string> = {
 
   <section aria-labelledby="shelf-heading">
     <h2 id="shelf-heading">Saved lessons</h2>
-    <form class="form-card inline-form" @submit.prevent="filterShelf()">
+    <form class="form-card inline-form shelf-form" @submit.prevent="filterShelf()">
       <label class="field flex-field">
         <span class="field-label">Search saved lessons</span><input v-model="filterInput" maxlength="2000" />
       </label>
-      <label class="field">
+      <label class="field status-field">
         <span class="field-label">Review status</span>
         <select v-model="filters.status" @change="filterShelf()">
           <option value="">All statuses</option><option value="candidate">Candidate</option>
@@ -426,7 +426,16 @@ const outcomeLabels: Record<LessonOutcome, string> = {
 .learning-heading { justify-content: space-between; }
 .learning-heading h1, .lesson-header h3 { margin: 0; }
 .flex-field { flex: 1 1 180px; min-width: 0; }
-.inline-form { align-items: flex-end; }
+.inline-form { display: grid; align-items: end; gap: 12px; }
+.recall-form { grid-template-columns: minmax(0, 1fr) auto; }
+.shelf-form { grid-template-columns: minmax(0, 1fr) 160px auto; }
+.inline-form .field { gap: 4px; }
+.inline-form input,
+.inline-form select,
+.inline-form button { height: 38px; }
+.inline-form input,
+.inline-form select { padding-block: 0; }
+.inline-form button { align-self: end; }
 .learning-results { display: grid; gap: .6rem; padding: 0; list-style: none; }
 .learning-results p, .lesson-detail p { margin: .5rem 0; }
 .lesson-detail dl { margin: .75rem 0; }
@@ -435,8 +444,8 @@ const outcomeLabels: Record<LessonOutcome, string> = {
 .lesson-detail h3:not(.lesson-header h3) { margin-top: 1rem; }
 .use-list { padding-left: 1.2rem; }
 .source-line strong { margin-right: .45rem; }
-@media (max-width: 480px) {
-  .inline-form { align-items: stretch; }
-  .flex-field { flex-basis: auto; }
+@media (max-width: 600px) {
+  .recall-form, .shelf-form { grid-template-columns: minmax(0, 1fr); }
+  .inline-form button { width: 100%; }
 }
 </style>

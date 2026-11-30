@@ -60,7 +60,7 @@ def seeded(conn, monkeypatch):
 
 
 def test_counts_open_done_and_chinese_fallback(seeded, conn):
-    result = summary.project_summary(conn, "RW", "7d")
+    result = summary.project_summary(conn, "RW", "7d", scope="all")
     assert result["tickets"]["counts"]["open"] == 2
     assert result["tickets"]["counts"]["done"] == 1
     assert result["tickets"]["counts"]["by_status"]["已完成"] == 1
@@ -69,7 +69,7 @@ def test_counts_open_done_and_chinese_fallback(seeded, conn):
 
 
 def test_changed_window_and_pr_counts(seeded, conn):
-    result = summary.project_summary(conn, "RW", "7d")
+    result = summary.project_summary(conn, "RW", "7d", scope="all")
     assert {t["key"] for t in result["tickets"]["changed_in_window"]} == {"RW-1"}
     assert result["prs"]["counts"] == {"open": 1, "merged": 0, "needs_review": 1}
     assert result["prs"]["items"][0]["mine"]["needs_my_review"] is True

@@ -26,7 +26,7 @@ def test_insights_by_source_and_human_only_by_type(conn):
 
 def test_weekly_events_carry_source(conn):
     _seed(conn)
-    result = work_review.weekly_review(conn)
+    result = work_review.weekly_review(conn, scope="all")
     sources_by_summary = {e["summary"]: e["source"] for g in result["groups"] for e in g["events"]}
     assert sources_by_summary["Jira snap"] == "jira"
     assert sources_by_summary["PR anchor"] == "bitbucket"
@@ -35,7 +35,7 @@ def test_weekly_events_carry_source(conn):
 
 def test_export_events_subsections(conn):
     _seed(conn)
-    md = export.export_markdown(conn, "all")
+    md = export.export_markdown(conn, "all", scope="all")
     assert "### Human records (1)" in md
     assert "### Jira snapshots (2)" in md
     assert "### Bitbucket PRs (1)" in md
@@ -44,7 +44,7 @@ def test_export_events_subsections(conn):
 
 def test_export_empty_sources_omitted(conn):
     events.create_event(conn, EventCreate(event_type="manual", occurred_at=datetime.now(UTC), summary="Only human"))
-    md = export.export_markdown(conn, "all")
+    md = export.export_markdown(conn, "all", scope="all")
     assert "### Human records (1)" in md
     assert "### Jira snapshots" not in md
     assert "### Bitbucket PRs" not in md
@@ -52,6 +52,6 @@ def test_export_empty_sources_omitted(conn):
 
 def test_narrative_input_stays_flat(conn):
     _seed(conn)
-    md, coverage = export.narrative_input(conn, "all")
+    md, coverage = export.narrative_input(conn, "all", scope="all")
     assert "### Human records" not in md
     assert coverage["totals"]["events"] == 4

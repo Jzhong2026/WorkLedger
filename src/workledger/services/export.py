@@ -264,7 +264,7 @@ def _render_record(conn: sqlite3.Connection, key: str, record: dict) -> str:
 
 def _render_export(
     conn: sqlite3.Connection, period: str, *, max_chars: int | None = None, today: date | None = None,
-    scope: str = "all",
+    scope: str = "mine",
 ) -> tuple[str, dict]:
     date_from, date_to = period_range(period, today=today)
     title = f"# WorkLedger Retrospective — {period}\n\n_{date_from} → {date_to}_"
@@ -340,8 +340,9 @@ def _render_export(
 
 
 def export_markdown(
-    conn: sqlite3.Connection, period: str = "year", *, today: date | None = None, scope: str = "all",
+    conn: sqlite3.Connection, period: str = "year", *, today: date | None = None, scope: str = "mine",
 ) -> str:
+    """Return Markdown, defaulting to my work events."""
     markdown, _ = _render_export(conn, period, today=today, scope=scope)
     return markdown
 
@@ -352,9 +353,9 @@ def narrative_input(
     *,
     max_chars: int = _NARRATIVE_CHARS,
     today: date | None = None,
-    scope: str = "all",
+    scope: str = "mine",
 ) -> tuple[str, dict]:
-    """Return complete records within the model budget and the exact section coverage."""
+    """Return bounded model input, defaulting to my work events, and exact coverage."""
     markdown, coverage = _render_export(conn, period, max_chars=max_chars, today=today, scope=scope)
     if not any(coverage["totals"].values()):
         raise ValueError("There are no records in this period.")

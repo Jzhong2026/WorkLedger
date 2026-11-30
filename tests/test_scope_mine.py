@@ -7,9 +7,13 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from workledger import mcp_server
 from workledger.db import get_connection
+from workledger.routers import api as api_router
 from workledger.routers import summary as summary_router
 from workledger.routers import work_review as work_review_router
+from workledger.routers.inputs import NarrativeRequest
+from workledger.routers.work_review import WeeklyRequest
 from workledger.schemas import AccomplishmentCreate, EventCreate
 from workledger.services import (
     events,
@@ -54,13 +58,117 @@ def seeded(conn):
     return rw
 
 
+def test_daily_services_default_to_mine(seeded, conn):
+    project = summary.project_summary(conn, "RW")
+    assert project["scope"] == "mine"
+    assert {t["key"] for t in project["tickets"]["open"]} == {"RW-1"}
+    assert {p["pr_number"] for p in project["prs"]["items"]} == {1}
+
+    weekly = work_review.weekly_review(conn)
+    summaries = {e["summary"] for group in weekly["groups"] for e in group["events"]}
+    assert {"My ticket", "My PR"} <= summaries
+    assert "Other ticket" not in summaries and "Other PR" not in summaries
+
+    markdown = export_service.export_markdown(conn, "all")
+    assert "My ticket" in markdown and "My PR" in markdown
+    assert "Other ticket" not in markdown and "Other PR" not in markdown
+
+    bounded, coverage = export_service.narrative_input(conn, "all")
+    assert "My ticket" in bounded and "My PR" in bounded
+    assert "Other ticket" not in bounded and "Other PR" not in bounded
+    assert coverage["totals"]["events"] == 2
+
+    all_project = summary.project_summary(conn, "RW", scope="all")
+    assert all_project["scope"] == "all"
+    assert all_project["tickets"]["counts"]["open"] == 2
+    assert len(work_review.weekly_review(conn, scope="all")["groups"]) == 4
+    assert "Other ticket" in export_service.export_markdown(conn, "all", scope="all")
+    assert "Other ticket" in export_service.narrative_input(conn, "all", scope="all")[0]
+
+
+def test_daily_routes_and_request_models_default_to_mine(seeded, conn, db_path, monkeypatch):
+    assert NarrativeRequest(period="all").scope == "mine"
+    assert WeeklyRequest().scope == "mine"
+    narratives = []
+
+    def synthesize(markdown, period, model=None):
+        narratives.append(markdown)
+        return {"ok": True, "narrative": "Model text"}
+
+    monkeypatch.setattr("workledger.agent.synthesize_narrative", synthesize)
+    app = FastAPI()
+    app.include_router(api_router.router, prefix="/api")
+    app.include_router(summary_router.router, prefix="/api")
+    app.include_router(work_review_router.router, prefix="/api")
+    for router in (api_router, summary_router, work_review_router):
+        monkeypatch.setattr(router, "_conn", lambda: get_connection(db_path))
+
+    with TestClient(app) as client:
+        project = client.get("/api/summary/project?key=RW").json()
+        assert project["scope"] == "mine"
+        assert [t["key"] for t in project["tickets"]["open"]] == ["RW-1"]
+        all_project = client.get("/api/summary/project?key=RW&scope=all").json()
+        assert all_project["tickets"]["counts"]["open"] == 2
+
+        weekly = client.get("/api/work-review/weekly").json()
+        weekly_summaries = {e["summary"] for g in weekly["groups"] for e in g["events"]}
+        assert "Other ticket" not in weekly_summaries and "Other PR" not in weekly_summaries
+        all_weekly = client.get("/api/work-review/weekly?scope=all").json()
+        assert "Other ticket" in {e["summary"] for g in all_weekly["groups"] for e in g["events"]}
+
+        mine_markdown = client.get("/api/export?period=all").text
+        assert "My ticket" in mine_markdown and "Other ticket" not in mine_markdown
+        assert "Other ticket" in client.get("/api/export?period=all&scope=all").text
+
+        response = client.post("/api/export/narrative", json={"period": "all"})
+        assert response.status_code == 200
+        assert response.json()["coverage"]["totals"]["events"] == 2
+        assert "Other ticket" not in narratives[-1]
+        response = client.post("/api/export/narrative", json={"period": "all", "scope": "all"})
+        assert response.status_code == 200
+        assert "Other ticket" in narratives[-1]
+
+        for path in ("/api/summary/project?key=RW", "/api/export?period=all", "/api/work-review/weekly"):
+            separator = "&" if "?" in path else "?"
+            assert client.get(f"{path}{separator}scope=bogus").status_code == 422
+        assert client.post("/api/export/narrative", json={"period": "all", "scope": "bogus"}).status_code == 422
+        assert client.post("/api/work-review/weekly/candidates", json={"scope": "bogus"}).status_code == 422
+
+
+def test_daily_mcp_tools_default_to_mine(seeded, conn, monkeypatch):
+    monkeypatch.setattr(mcp_server, "_conn", lambda: conn)
+
+    project = json.loads(mcp_server.get_project_summary("RW"))
+    assert project["scope"] == "mine"
+    assert [t["key"] for t in project["tickets"]["open"]] == ["RW-1"]
+    all_project = json.loads(mcp_server.get_project_summary("RW", scope="all"))
+    assert all_project["tickets"]["counts"]["open"] == 2
+
+    markdown = mcp_server.export_retrospective("all")
+    assert "My ticket" in markdown and "Other ticket" not in markdown
+    assert "Other ticket" in mcp_server.export_retrospective("all", scope="all")
+
+    weekly = json.loads(mcp_server.get_weekly_review())
+    summaries = {e["summary"] for group in weekly["groups"] for e in group["events"]}
+    assert "Other ticket" not in summaries and "Other PR" not in summaries
+    all_weekly = json.loads(mcp_server.get_weekly_review(scope="all"))
+    assert "Other ticket" in {e["summary"] for g in all_weekly["groups"] for e in g["events"]}
+
+    for tool, args in (
+        (mcp_server.get_project_summary, ("RW",)),
+        (mcp_server.export_retrospective, ("all",)),
+        (mcp_server.get_weekly_review, ()),
+    ):
+        assert json.loads(tool(*args, scope="bogus"))["error"] == "Scope must be 'all' or 'mine'."
+
+
 def test_summary_mine_filters_tickets_and_prs(seeded, conn):
     result = summary.project_summary(conn, "RW", "7d", scope="mine")
     assert result["scope"] == "mine"
     assert {t["key"] for t in result["tickets"]["open"]} == {"RW-1"}
     assert result["tickets"]["counts"]["open"] == 1
     assert {p["pr_number"] for p in result["prs"]["items"]} == {1}
-    all_result = summary.project_summary(conn, "RW", "7d")
+    all_result = summary.project_summary(conn, "RW", "7d", scope="all")
     assert all_result["scope"] == "all"
     assert all_result["tickets"]["counts"]["open"] == 2
     with pytest.raises(ValueError):
@@ -110,7 +218,7 @@ def test_summary_mine_without_identities_matches_nothing(conn):
     assert mine["tickets"]["open"] == []
     assert mine["prs"]["items"] == []
 
-    all_result = summary.project_summary(conn, "RW", "7d")
+    all_result = summary.project_summary(conn, "RW", "7d", scope="all")
     by_number = {p["pr_number"]: p for p in all_result["prs"]["items"]}
     assert by_number[1]["mine"]["authored"] is False
     assert by_number[1]["mine"]["needs_my_review"] is False

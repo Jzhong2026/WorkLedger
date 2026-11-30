@@ -492,7 +492,8 @@ def search_expanded(data: ExpandedSearchRequest):
 # --- Export ---
 
 @router.get("/export")
-def export_markdown(period: Period = "year", scope: Literal["all", "mine"] = "all"):
+def export_markdown(period: Period = "year", scope: Literal["all", "mine"] = "mine"):
+    """Export retrospective Markdown, defaulting to my work events."""
     from fastapi.responses import PlainTextResponse
 
     from ..services import export

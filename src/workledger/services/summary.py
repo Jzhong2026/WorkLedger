@@ -28,7 +28,8 @@ def _ticket(row: sqlite3.Row, item_ids: dict) -> dict:
     }
 
 
-def project_summary(conn: sqlite3.Connection, key: str, window: str = "7d", scope: str = "all") -> dict:
+def project_summary(conn: sqlite3.Connection, key: str, window: str = "7d", scope: str = "mine") -> dict:
+    """Return project data, defaulting to my tickets and PRs."""
     if scope not in ("all", "mine"):
         raise ValueError("Scope must be 'all' or 'mine'.")
     days = parse_window(window)

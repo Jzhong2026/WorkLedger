@@ -17,7 +17,8 @@ def _conn():
 
 
 @router.get("/summary/project")
-def get_project_summary(key: str, window: str = "7d", scope: Literal["all", "mine"] = "all"):
+def get_project_summary(key: str, window: str = "7d", scope: Literal["all", "mine"] = "mine"):
+    """Read a project summary, defaulting to my tickets and PRs."""
     try:
         return summary.project_summary(_conn(), key, window, scope)
     except KeyError as exc:

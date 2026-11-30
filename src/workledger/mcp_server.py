@@ -497,8 +497,10 @@ def search_semantic(question: str) -> str:
 # --- Export ---
 
 @mcp.tool()
-def export_retrospective(period: str = "year", scope: str = "all") -> str:
-    """Export a structured Markdown retrospective (accomplishments, cases, events + evidence). period: week|month|quarter|year|all. scope: all|mine (mine keeps only my sync events)."""
+def export_retrospective(period: str = "year", scope: str = "mine") -> str:
+    """Export Markdown with evidence. period: week|month|quarter|year|all.
+    scope: all|mine; defaults to mine, which keeps only my work events.
+    """
     try:
         from .services import export
         return export.export_markdown(_conn(), period, scope=scope)
@@ -592,8 +594,10 @@ def record_work_handoff(item_id: int, data: HandoffCreate) -> str:
 
 
 @mcp.tool()
-def get_weekly_review(day: date | None = None, project_id: int | None = None, scope: str = "all") -> str:
-    """Read a local Monday–Sunday report with grouped evidence, confirmed accomplishments, cases and lesson use. scope: all|mine (mine keeps only my sync events)."""
+def get_weekly_review(day: date | None = None, project_id: int | None = None, scope: str = "mine") -> str:
+    """Read a Monday–Sunday report with grouped evidence and retrospective records.
+    scope: all|mine; defaults to mine, which keeps only events backed by my identity.
+    """
     from .services import work_review
     try:
         return json.dumps(work_review.weekly_review(_conn(), day, project_id, scope), ensure_ascii=False)
@@ -652,8 +656,10 @@ def sync_bitbucket() -> str:
 
 
 @mcp.tool()
-def get_project_summary(key: str, window: str = "7d", scope: str = "all") -> str:
-    """One-call project briefing data: tickets, PRs, todos, work items, counts and sync freshness. scope: all|mine (mine keeps only my tickets/PRs)."""
+def get_project_summary(key: str, window: str = "7d", scope: str = "mine") -> str:
+    """Read project tickets, PRs, todos, work items, counts and sync freshness.
+    scope: all|mine; defaults to mine, which keeps only my tickets and PRs.
+    """
     from .services import summary
     try:
         return json.dumps(summary.project_summary(_conn(), key, window, scope), ensure_ascii=False)

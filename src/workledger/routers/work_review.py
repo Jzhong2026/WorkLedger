@@ -14,7 +14,7 @@ router = APIRouter(prefix="/work-review")
 class WeeklyRequest(BaseModel):
     day: date | None = None
     project_id: int | None = Field(default=None, gt=0)
-    scope: Literal["all", "mine"] = "all"
+    scope: Literal["all", "mine"] = "mine"
 
 
 class BriefingRequest(BaseModel):
@@ -24,7 +24,8 @@ class BriefingRequest(BaseModel):
 
 @router.get("/weekly")
 def weekly(day: date | None = None, project_id: int | None = Query(None, gt=0),
-           scope: Literal["all", "mine"] = "all"):
+           scope: Literal["all", "mine"] = "mine"):
+    """Read a weekly report, defaulting to my backed events."""
     return work_review.weekly_review(_conn(), day, project_id, scope)
 
 

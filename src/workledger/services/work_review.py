@@ -20,8 +20,9 @@ _ITEM_FOR_EVENT = """
 
 def weekly_review(
     conn: sqlite3.Connection, day: date | None = None, project_id: int | None = None,
-    scope: str = "all",
+    scope: str = "mine",
 ) -> dict:
+    """Return a weekly report, defaulting to events backed by my identity."""
     if scope not in ("all", "mine"):
         raise ValueError("Scope must be 'all' or 'mine'.")
     conn.execute("SAVEPOINT weekly_review")

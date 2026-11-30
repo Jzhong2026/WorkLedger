@@ -28,17 +28,50 @@ def _anchor(conn, pr_id, state, updated, created="2026-01-01T00:00:00+00:00", ji
     ))
 
 
-def test_weekly_includes_merged_pr_by_update_window(conn):
+def test_weekly_includes_pr_anchors_by_activity_window(conn):
     monday = date.today() - timedelta(days=date.today().weekday())
     merged_at = (monday + timedelta(days=2)).isoformat() + "T12:00:00+00:00"
     _anchor(conn, 1, "MERGED", merged_at)                       # 本周合并，创建很久以前
     _anchor(conn, 2, "MERGED", "2026-01-05T00:00:00+00:00")     # 旧合并，不进
-    _anchor(conn, 3, "OPEN", merged_at)                          # OPEN 不按合并进
+    _anchor(conn, 3, "OPEN", merged_at)                          # OPEN uses its latest activity too
     result = work_review.weekly_review(conn, scope="all")
     pr_groups = [g for g in result["groups"] if g["title"] == "RW-50"]
-    assert pr_groups, "merged PR should group under its Jira key"
+    assert pr_groups, "PR should group under its Jira key"
     ids = [e["pr_number"] for g in result["groups"] for e in g["events"] if e.get("pr_number")]
-    assert 1 in ids and 2 not in ids and 3 not in ids
+    assert 1 in ids and 2 not in ids and 3 in ids
+
+
+def test_merged_pr_appears_only_in_activity_week(conn):
+    _anchor(conn, 1, "MERGED", "2026-11-24T12:00:00+00:00", created="2026-11-16T12:00:00+00:00")
+
+    created_week = work_review.weekly_review(conn, date(2026, 11, 18), scope="all")
+    merged_week = work_review.weekly_review(conn, date(2026, 11, 25), scope="all")
+
+    assert all(e.get("pr_number") != 1 for g in created_week["groups"] for e in g["events"])
+    merged_events = [e for g in merged_week["groups"] for e in g["events"] if e.get("pr_number") == 1]
+    assert len(merged_events) == 1
+    assert merged_events[0]["activity_at"] == "2026-11-24T12:00:00+00:00"
+    assert merged_events[0]["source"] == "bitbucket"
+
+
+def test_weekly_uses_jira_activity_and_falls_back_for_malformed_json(conn):
+    for event_id, extra in (
+        (1, json.dumps({"jira_updated": "2026-11-24T09:00:00+00:00"})),
+        (2, "{bad json"),
+    ):
+        events.create_event(conn, EventCreate(
+            event_type="manual", occurred_at=datetime(2026, 11, 16, 12, tzinfo=UTC),
+            source_agent="jira-import", source_key=f"jira:{event_id}", summary=f"Jira {event_id}",
+            extra_json=extra,
+        ))
+
+    result = work_review.weekly_review(conn, date(2026, 11, 25), scope="all")
+    weekly_events = [e for g in result["groups"] for e in g["events"]]
+
+    assert [e["summary"] for e in weekly_events] == ["Jira 1"]
+    assert weekly_events[0]["activity_at"] == "2026-11-24T09:00:00+00:00"
+    created_week = work_review.weekly_review(conn, date(2026, 11, 18), scope="all")
+    assert [e["summary"] for g in created_week["groups"] for e in g["events"]] == ["Jira 2"]
 
 
 def test_weekly_ignores_malformed_bitbucket_anchor_outside_window(conn):

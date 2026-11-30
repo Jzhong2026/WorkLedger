@@ -195,14 +195,66 @@ class TestExport:
         assert "Old event" not in md
 
 
-def test_week_period_runs_monday_to_today():
-    from datetime import date
+def test_week_period_is_monday_to_sunday():
+    assert export.period_range("week", today=date(2026, 11, 25)) == ("2026-11-23", "2026-11-29")
+    assert export.period_range("week", today=date(2026, 11, 23)) == ("2026-11-23", "2026-11-29")
 
-    from workledger.services.export import period_range
-    wednesday = date(2026, 11, 25)
-    assert period_range("week", today=wednesday) == ("2026-11-23", "2026-11-25")
-    monday = date(2026, 11, 23)
-    assert period_range("week", today=monday) == ("2026-11-23", "2026-11-23")
+
+def test_export_uses_source_label_and_activity_date(conn):
+    events.create_event(conn, EventCreate(
+        event_type="manual", occurred_at=datetime(2026, 11, 16, 12, tzinfo=UTC),
+        source_agent="jira-import", source_key="jira:activity", summary="Updated Jira ticket",
+        extra_json=json.dumps({"jira_updated": "2026-11-24T09:00:00+00:00"}),
+    ))
+    events.create_event(conn, EventCreate(
+        event_type="pr_created", occurred_at=datetime(2026, 11, 16, 12, tzinfo=UTC),
+        source_agent="bitbucket-sync", source_key="bitbucket:activity", summary="Merged PR",
+        repo="org/repo", pr_number=7,
+        extra_json=json.dumps({"state": "MERGED", "bitbucket_updated": "2026-11-25T10:00:00+00:00"}),
+    ))
+    events.create_event(conn, EventCreate(
+        event_type="manual", occurred_at=datetime(2026, 11, 29, 12, tzinfo=UTC),
+        summary="Sunday human work",
+    ))
+    events.create_event(conn, EventCreate(
+        event_type="manual", occurred_at=datetime(2026, 11, 30, 12, tzinfo=UTC),
+        summary="Next Monday human work",
+    ))
+
+    md = export.export_markdown(
+        conn, "week", scope="all", today=date(2026, 11, 25),
+    )
+
+    assert "`2026-11-24` **jira**" in md and "**manual** #1" not in md
+    assert "`2026-11-25` **bitbucket**" in md
+    assert "`2026-11-29` **manual**" in md
+    assert "`2026-11-16`" not in md
+    assert "Next Monday human work" not in md
+    assert "Updated Jira ticket" in md and "Merged PR" in md and "Sunday human work" in md
+
+    page = export.retrospective_page(conn, "week", today=date(2026, 11, 25), scope="all")
+    assert {e["summary"]: e["activity_at"] for e in page["events"]} == {
+        "Sunday human work": "2026-11-29 12:00:00",
+        "Merged PR": "2026-11-25T10:00:00+00:00",
+        "Updated Jira ticket": "2026-11-24T09:00:00+00:00",
+    }
+
+
+def test_retrospective_falls_back_to_occurred_at_for_malformed_activity_json(conn):
+    events.create_event(conn, EventCreate(
+        event_type="manual", occurred_at=datetime(2026, 11, 24, 12, tzinfo=UTC),
+        source_agent="jira-import", source_key="jira:malformed", summary="Malformed Jira",
+        extra_json="{bad json",
+    ))
+
+    page = export.retrospective_page(conn, "week", today=date(2026, 11, 25), scope="all")
+
+    assert len(page["events"]) == 1
+    assert page["events"][0]["activity_at"] == "2026-11-24 12:00:00"
+    assert page["events"][0]["event_type"] == "manual"
+    assert "`2026-11-24` **jira**" in export.export_markdown(
+        conn, "week", today=date(2026, 11, 25), scope="all",
+    )
 
 
 def test_retrospective_mine_groups_events_by_source(conn):

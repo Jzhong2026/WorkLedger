@@ -17,6 +17,19 @@ def event_source(source_agent: str | None) -> str:
     return "human"
 
 
+def activity_sql(alias: str = "") -> str:
+    """Return the source-backed activity timestamp, falling back to occurrence."""
+    p = f"{alias}." if alias else ""
+    return f"""CASE
+      WHEN {p}source_agent='jira-import' AND json_valid({p}extra_json)
+           AND json_extract({p}extra_json, '$.jira_updated') IS NOT NULL
+        THEN json_extract({p}extra_json, '$.jira_updated')
+      WHEN {p}source_agent='bitbucket-sync' AND {p}event_type='pr_created' AND json_valid({p}extra_json)
+           AND json_extract({p}extra_json, '$.bitbucket_updated') IS NOT NULL
+        THEN json_extract({p}extra_json, '$.bitbucket_updated')
+      ELSE {p}occurred_at END"""
+
+
 def my_identities(conn: sqlite3.Connection) -> tuple[str | None, str | None]:
     states = sync_state.get_states(conn)
     account_id = states.get("jira", {}).get("detail", {}).get("my_account_id")

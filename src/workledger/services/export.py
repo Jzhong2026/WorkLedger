@@ -7,7 +7,7 @@ from datetime import date, timedelta
 from typing import Literal
 
 from ..config import settings
-from . import events, retrospectives
+from . import events, retrospectives, sources
 from .sources import event_source
 
 Period = Literal["week", "month", "quarter", "year", "all"]
@@ -88,13 +88,16 @@ _SECTIONS = (
 
 
 def _section_window(key: str, window: dict, scope: str) -> dict:
-    return {**window, "scope": scope} if key in ("accomplishments", "cases", "events") else window
+    if key not in ("accomplishments", "cases", "events"):
+        return window
+    return {**window, "scope": scope, **({"date_basis": "activity"} if key == "events" else {})}
 
 
 def period_range(period: str, *, today: date | None = None) -> tuple[str, str]:
     today = today or date.today()
     if period == "week":
         start = today - timedelta(days=today.weekday())
+        return start.isoformat(), (start + timedelta(days=6)).isoformat()
     elif period == "month":
         start = today.replace(day=1)
     elif period == "quarter":
@@ -124,7 +127,8 @@ def retrospective_page(
     totals = {}
     for key, _, fetch in _SECTIONS:
         scoped = key in ("accomplishments", "cases", "events")
-        items[key], totals[key] = fetch(conn, **({**window, "scope": scope} if scoped else window))
+        kwargs = _section_window(key, window, scope) if scoped else window
+        items[key], totals[key] = fetch(conn, **kwargs)
     events_by_source = {
         src: [event for event in items["events"] if event_source(event.get("source_agent")) == src]
         for src in ("human", "jira", "bitbucket")
@@ -195,7 +199,10 @@ def _event_lines(item: dict) -> list[str]:
     if item["jira_key"]:
         labels.append(item["jira_key"])
     reference = " · ".join(labels)
-    lines = [f"- `{item['occurred_at'][:10]}` **{item['event_type']}** {reference} — {item['summary']}"]
+    activity_at = item.get("activity_at") or item["occurred_at"]
+    source = sources.event_source(item.get("source_agent"))
+    label = source if source in ("jira", "bitbucket") else item["event_type"]
+    lines = [f"- `{activity_at[:10]}` **{label}** {reference} — {item['summary']}"]
     if item["evidence_url"]:
         lines.append(f"  - Evidence: {item['evidence_url']}")
     if item["root_cause"]:

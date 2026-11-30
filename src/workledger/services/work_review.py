@@ -42,24 +42,22 @@ def _weekly_snapshot(conn: sqlite3.Connection, day: date, project_id: int | None
         where_mine = f" AND {mine_sql}"
     else:
         where_mine = ""
+    activity_sql = sources.activity_sql("e")
     rows = conn.execute(f"""
         SELECT e.id, e.summary, e.event_type, e.occurred_at, e.repo, e.pr_number,
                e.jira_key, e.source_agent, e.extra_json, e.evidence_url, e.verification_done,
                e.verification_result, p.jira_key AS parent_key,
+               ({activity_sql}) AS activity_at,
                i.id AS item_id, i.title AS item_title, h.actor AS actor
         FROM work_events e
         LEFT JOIN work_events p ON p.id = e.parent_event_id
         LEFT JOIN work_items i ON i.id = ({_ITEM_FOR_EVENT})
         LEFT JOIN work_item_handoffs h ON h.event_id = e.id AND h.item_id = i.id
-        WHERE (e.occurred_at >= :start AND e.occurred_at < :stop
-               OR (e.source_agent = 'bitbucket-sync' AND e.event_type = 'pr_created'
-                   AND json_valid(e.extra_json)
-                   AND json_extract(e.extra_json, '$.state') = 'MERGED'
-                   AND substr(json_extract(e.extra_json, '$.bitbucket_updated'), 1, 10) >= :start
-                   AND substr(json_extract(e.extra_json, '$.bitbucket_updated'), 1, 10) < :stop))
+        WHERE substr(({activity_sql}), 1, 10) >= :start
+          AND substr(({activity_sql}), 1, 10) < :stop
           AND (:project IS NULL OR i.id IS NOT NULL OR e.project_id = :project)
           {where_mine}
-        ORDER BY e.occurred_at DESC, e.id DESC
+        ORDER BY ({activity_sql}) DESC, e.id DESC
     """, params).fetchall()
     groups: dict[tuple, dict] = {}
     for row in rows:

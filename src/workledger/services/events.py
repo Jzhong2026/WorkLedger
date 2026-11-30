@@ -5,9 +5,11 @@ import hashlib
 import json
 import sqlite3
 from datetime import UTC, datetime
+from typing import Literal
 
 from ..db import DatabaseError, write_transaction
 from ..schemas import EventCreate, EventUpdate
+from . import sources
 
 
 def _legacy_source_key(data: EventCreate) -> str | None:
@@ -39,6 +41,18 @@ def _row_to_dict(row: sqlite3.Row) -> dict:
     d.pop("source_fingerprint", None)
     for k in ("root_cause_confirmed", "verification_done", "user_edited"):
         d[k] = bool(d[k])
+    d["source"] = sources.event_source(d.get("source_agent"))
+    activity_at = d.get("occurred_at")
+    try:
+        extra = json.loads(d.get("extra_json") or "{}")
+    except (json.JSONDecodeError, TypeError):
+        extra = None
+    if isinstance(extra, dict):
+        if d.get("source_agent") == "jira-import":
+            activity_at = extra.get("jira_updated") or activity_at
+        elif d.get("source_agent") == "bitbucket-sync" and d.get("event_type") == "pr_created":
+            activity_at = extra.get("bitbucket_updated") or activity_at
+    d["activity_at"] = activity_at
     return d
 
 
@@ -173,14 +187,17 @@ def search_events(
     raw_match: str | None = None,
     scope: str | None = None,
     source: str | None = None,
+    date_basis: Literal["occurred_at", "activity"] = "occurred_at",
 ) -> tuple[list[dict], int]:
     conditions = []
     params: list = []
 
     if scope not in (None, "all", "mine"):
         raise ValueError("Scope must be 'all' or 'mine'.")
+    if date_basis not in ("occurred_at", "activity"):
+        raise ValueError("date_basis must be 'occurred_at' or 'activity'.")
+    date_sql = sources.activity_sql("work_events") if date_basis == "activity" else "occurred_at"
     if scope == "mine":
-        from . import sources
         mine_sql, mine_params = sources.mine_predicate(conn)
         conditions.append(mine_sql)
         params.extend(mine_params)
@@ -226,18 +243,18 @@ def search_events(
         conditions.append("root_cause = ?")
         params.append(root_cause)
     if date_from:
-        conditions.append("occurred_at >= ?")
+        conditions.append(f"substr(({date_sql}), 1, 10) >= ?" if date_basis == "activity" else f"{date_sql} >= ?")
         params.append(date_from)
     if date_to:
-        conditions.append("occurred_at <= ?")
-        params.append(date_to + " 23:59:59")
+        conditions.append(f"substr(({date_sql}), 1, 10) <= ?" if date_basis == "activity" else f"{date_sql} <= ?")
+        params.append(date_to if date_basis == "activity" else date_to + " 23:59:59")
 
     where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
 
     total = conn.execute(f"SELECT COUNT(*) AS c FROM work_events {where}", params).fetchone()["c"]
     offset = (page - 1) * page_size
     rows = conn.execute(
-        f"SELECT * FROM work_events {where} ORDER BY occurred_at DESC, id DESC LIMIT ? OFFSET ?",
+        f"SELECT * FROM work_events {where} ORDER BY {date_sql} DESC, id DESC LIMIT ? OFFSET ?",
         params + [page_size, offset],
     ).fetchall()
     return [_row_to_dict(r) for r in rows], total

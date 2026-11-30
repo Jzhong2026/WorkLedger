@@ -141,6 +141,79 @@ def test_search_source_filter_api_and_mcp(conn, monkeypatch, db_path):
     assert "error" in json.loads(mcp_server.search_events(source="bogus"))
 
 
+def test_search_activity_basis_filters_and_orders_without_changing_default(conn):
+    events.create_event(conn, EventCreate(
+        event_type="manual", occurred_at=datetime(2026, 6, 5, 12, tzinfo=UTC),
+        source_key="activity:human", summary="Human newest occurrence",
+    ))
+    events.create_event(conn, EventCreate(
+        event_type="manual", occurred_at=datetime(2026, 6, 1, 12, tzinfo=UTC),
+        source_agent="jira-import", source_key="activity:jira", summary="Jira newest activity",
+        extra_json=json.dumps({"jira_updated": "2026-06-03T12:00:00+00:00"}),
+    ))
+    events.create_event(conn, EventCreate(
+        event_type="pr_created", occurred_at=datetime(2026, 6, 1, 12, tzinfo=UTC),
+        source_agent="bitbucket-sync", source_key="activity:pr", summary="PR newest activity",
+        extra_json=json.dumps({"bitbucket_updated": "2026-06-02T12:00:00+00:00"}),
+    ))
+    events.create_event(conn, EventCreate(
+        event_type="fix", occurred_at=datetime(2026, 6, 1, 12, tzinfo=UTC),
+        source_agent="bitbucket-sync", source_key="activity:non-anchor", summary="Non-anchor occurrence",
+        extra_json=json.dumps({"bitbucket_updated": "2026-06-04T12:00:00+00:00"}),
+    ))
+
+    default_rows, _ = events.search_events(conn, date_from="2026-06-01", date_to="2026-06-01")
+    assert {r["summary"] for r in default_rows} == {
+        "Jira newest activity", "PR newest activity", "Non-anchor occurrence",
+    }
+    assert default_rows[0]["summary"] == "Non-anchor occurrence"
+
+    activity_rows, total = events.search_events(
+        conn, date_from="2026-06-02", date_to="2026-06-03", date_basis="activity", page_size=2,
+    )
+    assert total == 2
+    assert [r["summary"] for r in activity_rows] == ["Jira newest activity", "PR newest activity"]
+    assert activity_rows[0]["source"] == "jira"
+    assert activity_rows[0]["activity_at"] == "2026-06-03T12:00:00+00:00"
+    assert activity_rows[1]["source"] == "bitbucket"
+    second_page, second_total = events.search_events(
+        conn, date_from="2026-06-02", date_to="2026-06-03", date_basis="activity", page_size=1, page=2,
+    )
+    assert second_total == total == 2
+    assert [r["summary"] for r in second_page] == ["PR newest activity"]
+
+
+def test_search_activity_falls_back_for_missing_or_malformed_metadata(conn):
+    for event_id, (source_agent, extra_json) in enumerate((
+        ("jira-import", "{bad json"),
+        ("jira-import", json.dumps({})),
+        ("bitbucket-sync", "{bad json"),
+        ("bitbucket-sync", json.dumps({})),
+        (None, "{bad json"),
+    ), start=1):
+        events.create_event(conn, EventCreate(
+            event_type="pr_created", occurred_at=datetime(2026, 6, 7, 12, tzinfo=UTC),
+            source_agent=source_agent, source_key=f"activity:fallback:{event_id}",
+            summary=f"Fallback {event_id}", extra_json=extra_json,
+        ))
+
+    rows, total = events.search_events(
+        conn, date_from="2026-06-07", date_to="2026-06-07", date_basis="activity",
+    )
+
+    assert total == len(rows) == 5
+    assert {r["activity_at"] for r in rows} == {"2026-06-07 12:00:00"}
+    assert {r["summary"]: r["source"] for r in rows} == {
+        "Fallback 1": "jira", "Fallback 2": "jira", "Fallback 3": "bitbucket",
+        "Fallback 4": "bitbucket", "Fallback 5": "human",
+    }
+
+
+def test_search_rejects_invalid_activity_date_basis(conn):
+    with pytest.raises(ValueError, match="date_basis"):
+        events.search_events(conn, date_basis="created_at")
+
+
 def test_ticket_key_and_digits_are_searchable(conn):
     from datetime import UTC, datetime
 

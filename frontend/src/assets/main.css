@@ -136,7 +136,7 @@ button.danger:hover { background: var(--danger-soft); box-shadow: none; }
 
 /* ============ Forms ============ */
 label { display: block; font-size: .85rem; font-weight: 600; color: var(--text-2); margin-bottom: 6px; }
-input[type="text"], input[type="search"], input[type="url"], input[type="number"], input[type="date"], input[type="color"], textarea, select {
+input:not([type="checkbox"]):not([type="radio"]), textarea, select {
   width: 100%; min-height: 38px; padding: 8px 12px;
   border: 1px solid var(--border); border-radius: var(--r-input);
   font-family: inherit; font-size: .88rem; color: var(--text);
@@ -144,9 +144,9 @@ input[type="text"], input[type="search"], input[type="url"], input[type="number"
   box-shadow: inset 0 1px 1px rgba(15,23,42,.02);
   transition: border-color .15s, box-shadow .15s, background .15s;
 }
-input[type="text"]:hover, input[type="search"]:hover, input[type="url"]:hover,
-input[type="number"]:hover, input[type="date"]:hover, input[type="color"]:hover,
-textarea:hover, select:hover { border-color: #cbd5e1; background: var(--surface); }
+input:not([type="checkbox"]):not([type="radio"]):hover, textarea:hover, select:hover {
+  border-color: #cbd5e1; background: var(--surface);
+}
 input:focus, textarea:focus, select:focus {
   outline: none; border-color: var(--brand-500); background: var(--surface);
   box-shadow: 0 0 0 3px var(--brand-ring);
@@ -260,11 +260,13 @@ textarea { resize: vertical; line-height: 1.6; }
 .form-card-title { font-size: .82rem; font-weight: 700; color: var(--text-2); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 16px; }
 .form-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .form-grid-3 { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 2fr); gap: 16px; }
+.form-grid-3-even { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.form-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 .form-span { grid-column: 1 / -1; }
 .form-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 4px; }
-input[type="color"] { -webkit-appearance: none; appearance: none; width: 42px; height: 38px; padding: 3px; border: 1px solid var(--border); border-radius: var(--r-input); background: var(--surface); cursor: pointer; }
+input[type="color"] { -webkit-appearance: none; appearance: none; width: 64px; height: 38px; padding: 4px; border: 1px solid var(--border); border-radius: var(--r-input); background: var(--surface-2); cursor: pointer; box-shadow: inset 0 1px 1px rgba(15,23,42,.02); }
 input[type="color"]::-webkit-color-swatch-wrapper { padding: 2px; }
-input[type="color"]::-webkit-color-swatch { border: none; border-radius: 5px; }
+input[type="color"]::-webkit-color-swatch { border: none; border-radius: 6px; }
 .color-field { display: flex; align-items: flex-end; gap: 8px; }
 
 /* Project / sprint card refinements */
@@ -284,7 +286,7 @@ input[type="color"]::-webkit-color-swatch { border: none; border-radius: 5px; }
 .badge-bug { background: var(--danger-soft); color: var(--danger); }
 .badge-epic { background: var(--violet-soft); color: var(--violet); }
 @media (max-width: 600px) {
-  #add-todo, #add-sprint, #add-accomplishment, .edit-form, .form-grid-2, .form-grid-3 {
+  #add-todo, #add-sprint, #add-accomplishment, .edit-form, .form-grid-2, .form-grid-3, .form-grid-3-even, .form-grid-4 {
     grid-template-columns: minmax(0, 1fr);
   }
   .detail-grid dl { grid-template-columns: 75px minmax(0, 1fr); }

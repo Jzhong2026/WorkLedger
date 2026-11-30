@@ -134,12 +134,12 @@ function download() {
 <template>
   <h1>Weekly review</h1>
   <div class="form-card">
-    <div class="form-grid-3">
-      <label class="field">Week containing<input v-model="day" type="date" /></label>
-      <label class="field">Project<select v-model="project"><option value="">All projects</option>
+    <div class="form-grid-3-even">
+      <label class="field"><span class="field-label">Week containing</span><input v-model="day" type="date" /></label>
+      <label class="field"><span class="field-label">Project</span><select v-model="project"><option value="">All projects</option>
         <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option>
       </select></label>
-      <label class="field">Scope<select v-model="mine"><option :value="false">All activity</option><option :value="true">Mine only</option></select></label>
+      <label class="field"><span class="field-label">Scope</span><select v-model="mine"><option :value="false">All activity</option><option :value="true">Mine only</option></select></label>
     </div>
     <div class="card-actions">
       <button class="ghost-btn" @click="moveWeek(-7)">Previous week</button>

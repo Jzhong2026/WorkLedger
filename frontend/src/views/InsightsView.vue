@@ -89,7 +89,7 @@ function todoLink(row: LabelValue) {
       <button type="button" class="ghost-btn" @click="setPeriod('quarter')">This quarter</button>
       <button type="button" class="ghost-btn" @click="setPeriod('year')">This year</button>
     </div>
-    <div class="form-grid-3">
+    <div class="form-grid-4">
       <label class="field">
         <span class="field-label">Start date</span>
         <input v-model="filters.date_from" :max="filters.date_to || undefined" type="date" />

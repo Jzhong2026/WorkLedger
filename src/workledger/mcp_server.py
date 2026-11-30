@@ -518,12 +518,14 @@ def export_retrospective(period: str = "year", scope: str = "mine") -> str:
 
 
 @mcp.tool()
-def export_narrative(period: str = "year") -> str:
-    """Agent-synthesized prose retrospective grounded in recorded work. Requires agent key. States coverage gaps, no fabrication."""
+def export_narrative(period: str = "year", scope: str = "mine") -> str:
+    """Agent-synthesized prose retrospective grounded in recorded work. Requires agent key. States coverage gaps, no fabrication.
+    period: week|month|quarter|year|all. scope: all|mine; defaults to mine, which keeps only my work events.
+    """
     try:
         from .agent import synthesize_narrative
         from .services import export
-        md, coverage = export.narrative_input(_conn(), period)
+        md, coverage = export.narrative_input(_conn(), period, scope=scope)
         result = synthesize_narrative(md, period)
         return json.dumps({**result, "coverage": coverage}, ensure_ascii=False)
     except _TOOL_ERRORS as e:
@@ -533,13 +535,13 @@ def export_narrative(period: str = "year") -> str:
 # --- Insights & evidence ---
 
 @mcp.tool()
-def get_insights() -> str:
+def get_insights(scope: str = "mine") -> str:
     """Aggregated insights: totals, events by type/repo/project/month/source, top root causes, todo status, snapshot count.
-    Defaults to scope=mine, which keeps only my events and linked retrospective records.
+    scope: all|mine; defaults to mine, which keeps only my events and linked retrospective records.
     """
     try:
         from .services import insights
-        return json.dumps(insights.get_insights(_conn()), ensure_ascii=False)
+        return json.dumps(insights.get_insights(_conn(), scope=scope), ensure_ascii=False)
     except _TOOL_ERRORS as e:
         return _err(e)
 

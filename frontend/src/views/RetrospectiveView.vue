@@ -20,7 +20,7 @@ const period = ref<Period>('week')
 const scopes = ['mine', 'all'] as const
 const scope = ref<typeof scopes[number]>('mine')
 const page = ref(1)
-const pageSize = 20
+const pageSize = 100
 const { data, loading, error, run } = useAsync(() => api.retrospective(period.value, page.value, pageSize, scope.value))
 const eventSections = [
   { key: 'human', label: 'Human records' },
@@ -40,6 +40,17 @@ const sourceLoading = ref(false)
 const sourceError = ref('')
 let sourceRequest = 0
 const pageCount = computed(() => data.value?.pages ?? 0)
+
+function localToday() {
+  const now = new Date()
+  return [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-')
+}
+const entryDefaultDate = computed(() => {
+  const end = data.value?.date_to
+  const today = localToday()
+  if (!end) return today
+  return end < today ? end : today
+})
 const lessonOutcomes: Record<LessonOutcome, string> = {
   applied: 'Applied',
   helped: 'Helped',
@@ -158,7 +169,7 @@ async function synthesize() {
     </div>
   </div>
   <RetrospectiveEntryForm v-else-if="kind" :key="`${kind}-${sourceId}`" :kind="kind" :source="source"
-    :default-date="data?.date_to || ''" @saved="onSaved" @cancel="closeForm" />
+    :default-date="entryDefaultDate" @saved="onSaved" @cancel="closeForm" />
   <div v-else class="card-actions entry-actions">
     <RouterLink :to="{ name: 'retrospective', query: { entry: 'accomplishment' } }">Add accomplishment</RouterLink>
     <RouterLink :to="{ name: 'retrospective', query: { entry: 'case' } }">Add case</RouterLink>

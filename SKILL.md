@@ -116,7 +116,7 @@ Example handoff tool arguments (replace IDs and version with values from context
 |------|---------|
 | `record_accomplishment` | Record an accomplishment for retrospectives |
 | `record_case` | Record a problem/lesson with root cause and verification |
-| `retrospective` | Get accomplishments, cases, events for month/quarter/year |
+| `retrospective` | Get accomplishments, cases, events for week/month/quarter/year/all; defaults to `scope="mine"` |
 | `export_retrospective` | Export structured Markdown (accomplishments/cases/events + evidence); `scope="mine"` keeps your sync events plus manual records |
 | `export_narrative` 🔑 | Agent-synthesized prose retrospective, grounded in records, states coverage gaps |
 
@@ -176,9 +176,10 @@ Daily read surfaces default to `scope=mine`: summary, retrospective, export, wee
 insights, and work-item discover. Explicit `scope=all` keeps full-project views. Mine
 includes tickets currently assigned to you, historical participants, your work items, and
 tickets referenced by PRs you authored or reviewed — completed tickets remain after the
-Jira assignee is cleared. Manual records always stay. The MCP tools `get_project_summary`,
-`export_retrospective`, and `get_weekly_review` take the same `scope`; the web Weekly,
-Insights, Retrospective and discover views expose Mine/All toggles.
+Jira assignee is cleared. Manual records always stay. The MCP tools `retrospective`,
+`get_project_summary`, `export_retrospective`, `export_narrative`, `get_insights`, and
+`get_weekly_review` take the same `scope`; the web Weekly, Insights, Retrospective and
+discover views expose Mine/All toggles.
 
 Scope rules:
 - Jira is project-level (`SYNC_JIRA_PROJECTS`, default `RW,AIP`) minus `SYNC_JIRA_EXCLUDE`
@@ -195,8 +196,9 @@ Scope rules:
   `pr_merged`. A PR already recorded by another agent is never overwritten; that source
   reports an error instead. A PR observed as MERGED also writes an idempotent accomplishment
   (`source_key="bitbucket-merge:<workspace>/<repo>:pr:<id>"`, tags `pr,merged`); set
-  `SYNC_RECORD_MERGE_ACCOMPLISHMENTS=false` to disable. Weekly review picks up PRs merged
-  within the week under their Jira key even when created earlier.
+  `SYNC_RECORD_MERGE_ACCOMPLISHMENTS=false` to disable. Weekly review places each PR anchor
+  (`pr_created`) in the week of its `bitbucket_updated` activity date, whether OPEN or MERGED,
+  so later edits move it to the newer week.
 
 Check `stale` before trusting counts: `true` means no success within 2× the poll interval
 (at least 30 minutes, or 24 hours when polling is off), so sync first. Jira sync walks pages

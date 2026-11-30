@@ -176,6 +176,39 @@ def test_insights_api_defaults_to_mine_and_validates_scope(api_client, conn):
     assert api_client.get("/api/insights?scope=bogus").status_code == 422
 
 
+def test_mcp_insights_and_narrative_default_to_mine(conn, monkeypatch):
+    from workledger import mcp_server
+    monkeypatch.setattr(mcp_server, "_conn", lambda: conn)
+    _mine_events(conn)
+    monkeypatch.setattr(
+        "workledger.agent.synthesize_narrative",
+        lambda markdown, period, model=None: {"ok": True, "narrative": markdown},
+    )
+
+    default = json.loads(mcp_server.get_insights())
+    assert default["scope"] == "mine"
+    assert default["totals"]["events"] == 2
+    everything = json.loads(mcp_server.get_insights(scope="all"))
+    assert everything["scope"] == "all"
+    assert everything["totals"]["events"] == 3
+
+    mine_narrative = json.loads(mcp_server.export_narrative("all"))
+    assert "Mine ticket" in mine_narrative["narrative"]
+    assert "Other ticket" not in mine_narrative["narrative"]
+    assert mine_narrative["coverage"]["totals"]["events"] == 2
+    all_narrative = json.loads(mcp_server.export_narrative("all", scope="all"))
+    assert "Other ticket" in all_narrative["narrative"]
+    assert all_narrative["coverage"]["totals"]["events"] == 3
+
+
+def test_mcp_insights_and_narrative_reject_invalid_scope(conn, monkeypatch):
+    from workledger import mcp_server
+    monkeypatch.setattr(mcp_server, "_conn", lambda: conn)
+
+    for tool in (mcp_server.get_insights, mcp_server.export_narrative):
+        assert json.loads(tool(scope="bogus"))["error"] == "Scope must be 'all' or 'mine'."
+
+
 class TestInsights:
     def test_filtered_rows_link_to_the_same_records(self, conn):
         _seed(conn)

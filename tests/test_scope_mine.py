@@ -150,3 +150,56 @@ def test_candidates_router_accepts_scope(seeded, conn, db_path, monkeypatch):
     with TestClient(app) as client:
         assert client.post("/api/work-review/weekly/candidates", json={"scope": "mine"}).status_code == 200
         assert client.post("/api/work-review/weekly/candidates", json={"scope": "bogus"}).status_code == 422
+
+
+def test_mine_includes_done_ticket_with_my_merged_pr(conn):
+    from workledger.services import master_data, summary, sync_state
+
+    sync_state.record_success(conn, "jira", {"my_account_id": "acc-jason"})
+    sync_state.record_success(conn, "bitbucket:transfinderorg/core", {"my_uuid": "{jason}"})
+    rw = master_data.create_project(conn, name="RW", key="RW")
+    now = datetime.now(UTC)
+    events.create_event(conn, EventCreate(
+        event_type="manual", occurred_at=now, summary="Done work", source_agent="jira-import",
+        jira_key="RW-81209",
+        extra_json=json.dumps({"assignee_account_id": None, "status": "Done",
+                               "status_category": "done", "jira_updated": now.isoformat()}),
+    ))
+    events.create_event(conn, EventCreate(
+        event_type="pr_created", occurred_at=now, summary="feat(RW-81209): x",
+        source_agent="bitbucket-sync", jira_key="RW-81209", repo="transfinderorg/core", pr_number=1,
+        extra_json=json.dumps({"state": "MERGED", "author_uuid": "{jason}",
+                               "reviewers": [], "jira_keys": ["RW-81209"],
+                               "bitbucket_updated": now.isoformat()}),
+    ))
+    conn.execute("UPDATE work_events SET project_id=? WHERE jira_key='RW-81209'", (rw["id"],))
+    result = summary.project_summary(conn, "RW", "7d", scope="mine")
+    assert result["tickets"]["counts"]["done"] == 1
+    assert result["tickets"]["counts"]["open"] == 0
+
+
+def test_mine_includes_historical_participant_and_work_item(conn):
+    from workledger.services import master_data, summary, sync_state, work_items
+    from workledger.work_item_models import WorkItemCreate
+
+    sync_state.record_success(conn, "jira", {"my_account_id": "acc-jason"})
+    rw = master_data.create_project(conn, name="RW", key="RW")
+    now = datetime.now(UTC)
+    events.create_event(conn, EventCreate(
+        event_type="manual", occurred_at=now, summary="Historical", source_agent="jira-import",
+        jira_key="RW-100",
+        extra_json=json.dumps({"assignee_account_id": None,
+                               "participant_account_ids": ["acc-jason"],
+                               "status": "Done", "status_category": "done"}),
+    ))
+    events.create_event(conn, EventCreate(
+        event_type="manual", occurred_at=now, summary="Tracked", source_agent="jira-import",
+        jira_key="RW-101",
+        extra_json=json.dumps({"assignee_account_id": None,
+                               "status": "In Progress", "status_category": "indeterminate"}),
+    ))
+    conn.execute("UPDATE work_events SET project_id=? WHERE jira_key IN ('RW-100','RW-101')", (rw["id"],))
+    work_items.create_work_item(conn, WorkItemCreate(title="Tracked", jira_key="RW-101", project_id=rw["id"]))
+    result = summary.project_summary(conn, "RW", "7d", scope="mine")
+    assert {t["key"] for t in result["tickets"]["open"]} == {"RW-101"}
+    assert result["tickets"]["counts"]["done"] == 1

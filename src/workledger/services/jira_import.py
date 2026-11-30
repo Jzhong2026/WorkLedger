@@ -118,6 +118,11 @@ def _import_issue(
         assignee = fields.get("assignee") or {}
         metadata["assignee_account_id"] = assignee.get("accountId")
         metadata["assignee_name"] = assignee.get("displayName")
+        participants = set(metadata.get("participant_account_ids") or [])
+        if assignee.get("accountId"):
+            participants.add(assignee["accountId"])
+        if participants:
+            metadata["participant_account_ids"] = sorted(participants)
     if "parent" in fields:
         parent_key = (fields["parent"] or {}).get("key")
         metadata["jira_parent_key"] = parent_key.strip().upper() if parent_key else None

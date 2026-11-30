@@ -7,6 +7,7 @@ from datetime import date, timedelta
 
 from .. import agent
 from ..db import DatabaseError
+from . import sources
 from .sources import event_source
 
 # An event can be referenced by multiple handoffs. Choose a single reporting item
@@ -34,6 +35,12 @@ def _weekly_snapshot(conn: sqlite3.Connection, day: date, project_id: int | None
     start = day - timedelta(days=day.weekday())
     stop = start + timedelta(days=7)
     params = {"start": start.isoformat(), "stop": stop.isoformat(), "project": project_id}
+    if scope == "mine":
+        mine_sql, mine_params = sources.mine_predicate_named(conn, alias="e")
+        params.update(mine_params)
+        where_mine = f" AND {mine_sql}"
+    else:
+        where_mine = ""
     rows = conn.execute(f"""
         SELECT e.id, e.summary, e.event_type, e.occurred_at, e.repo, e.pr_number,
                e.jira_key, e.source_agent, e.extra_json, e.evidence_url, e.verification_done,
@@ -50,12 +57,9 @@ def _weekly_snapshot(conn: sqlite3.Connection, day: date, project_id: int | None
                    AND substr(json_extract(e.extra_json, '$.bitbucket_updated'), 1, 10) >= :start
                    AND substr(json_extract(e.extra_json, '$.bitbucket_updated'), 1, 10) < :stop))
           AND (:project IS NULL OR i.id IS NOT NULL OR e.project_id = :project)
+          {where_mine}
         ORDER BY e.occurred_at DESC, e.id DESC
     """, params).fetchall()
-    if scope == "mine":
-        from . import sources
-        account_id, uuid = sources.my_identities(conn)
-        rows = [r for r in rows if sources.is_mine_row(r["source_agent"], r["extra_json"], account_id, uuid)]
     groups: dict[tuple, dict] = {}
     for row in rows:
         if row["item_id"]:

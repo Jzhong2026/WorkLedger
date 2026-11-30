@@ -47,16 +47,17 @@ def project_summary(conn: sqlite3.Connection, key: str, window: str = "7d", scop
         )
     }
     states = sync_state.get_states(conn)
-    account_id, my_uuid = sources.my_identities(conn)
-    ticket_rows = conn.execute(
-        "SELECT jira_key, summary, extra_json FROM work_events "
-        "WHERE source_agent='jira-import' AND jira_key IS NOT NULL AND project_id=? ORDER BY jira_key",
-        (project["id"],),
-    ).fetchall()
+    _, my_uuid = sources.my_identities(conn)
+    ticket_sql = (
+        "SELECT e.jira_key, e.summary, e.extra_json FROM work_events e "
+        "WHERE e.source_agent='jira-import' AND e.jira_key IS NOT NULL AND e.project_id=?"
+    )
+    ticket_params = [project["id"]]
     if scope == "mine":
-        ticket_rows = [r for r in ticket_rows
-                       if account_id is not None
-                       and json.loads(r["extra_json"] or "{}").get("assignee_account_id") == account_id]
+        mine_sql, mine_params = sources.mine_predicate(conn, alias="e")
+        ticket_sql += f" AND {mine_sql}"
+        ticket_params.extend(mine_params)
+    ticket_rows = conn.execute(ticket_sql + " ORDER BY e.jira_key", ticket_params).fetchall()
     tickets = [_ticket(row, item_ids) for row in ticket_rows]
     by_status: dict[str, int] = {}
     for ticket in tickets:

@@ -33,14 +33,34 @@ def mine_predicate(conn: sqlite3.Connection, alias: str = "") -> tuple[str, list
     p = f"{alias}." if alias else ""
     sql = f"""(
   COALESCE({p}source_agent, '') NOT IN ('jira-import', 'bitbucket-sync')
-  OR ({p}source_agent = 'jira-import' AND json_valid({p}extra_json)
-      AND json_extract({p}extra_json, '$.assignee_account_id') = ?)
+  OR ({p}source_agent = 'jira-import' AND json_valid({p}extra_json) AND (
+        json_extract({p}extra_json, '$.assignee_account_id') = ?
+        OR EXISTS (SELECT 1 FROM json_each(json_extract({p}extra_json, '$.participant_account_ids')) WHERE value = ?)
+        OR EXISTS (SELECT 1 FROM work_items w WHERE w.jira_key = {p}jira_key)
+        OR EXISTS (
+            SELECT 1 FROM work_events pr
+            WHERE pr.source_agent='bitbucket-sync' AND pr.event_type='pr_created' AND json_valid(pr.extra_json)
+              AND (pr.jira_key = {p}jira_key OR EXISTS (
+                  SELECT 1 FROM json_each(json_extract(pr.extra_json, '$.jira_keys')) WHERE value = {p}jira_key))
+              AND (json_extract(pr.extra_json, '$.author_uuid') = ?
+                   OR EXISTS (SELECT 1 FROM json_each(json_extract(pr.extra_json, '$.reviewers'))
+                              WHERE json_extract(value, '$.uuid') = ?))
+        )
+      ))
   OR ({p}source_agent = 'bitbucket-sync' AND json_valid({p}extra_json) AND (
         json_extract({p}extra_json, '$.author_uuid') = ?
         OR EXISTS (SELECT 1 FROM json_each(json_extract({p}extra_json, '$.reviewers'))
                    WHERE json_extract(value, '$.uuid') = ?)))
 )"""
-    return sql, [account_id, uuid, uuid]
+    return sql, [account_id, account_id, uuid, uuid, uuid, uuid]
+
+
+def mine_predicate_named(conn: sqlite3.Connection, alias: str = "") -> tuple[str, dict]:
+    sql, values = mine_predicate(conn, alias)
+    names = ["my_account_id", "my_account_id", "my_uuid", "my_uuid", "my_uuid", "my_uuid"]
+    for name in names:
+        sql = sql.replace("?", f":{name}", 1)
+    return sql, dict(zip(names, values, strict=True))
 
 
 def is_mine_row(source_agent: str | None, extra_json: str | None,

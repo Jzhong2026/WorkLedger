@@ -429,7 +429,7 @@ const outcomeLabels: Record<LessonOutcome, string> = {
 .inline-form { display: grid; align-items: end; gap: 12px; }
 .recall-form { grid-template-columns: minmax(0, 1fr) auto; }
 .shelf-form { grid-template-columns: minmax(0, 1fr) 160px auto; }
-.inline-form .field { gap: 4px; }
+.inline-form .field { gap: 4px; margin-bottom: 0; }
 .inline-form input,
 .inline-form select,
 .inline-form button { height: 38px; }

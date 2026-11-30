@@ -279,11 +279,13 @@ export interface Retrospective {
   period: string
   date_from: string
   date_to: string
+  scope: 'all' | 'mine'
   accomplishments: Accomplishment[]
   cases: Case[]
   lessons: RetrospectiveLesson[]
   lesson_uses: RetrospectiveLessonUse[]
   events: WorkEvent[]
+  events_by_source: Partial<Record<'human' | 'jira' | 'bitbucket', WorkEvent[]>>
   totals: { accomplishments: number; cases: number; lessons: number; lesson_uses: number; events: number }
   page: number
   page_size: number

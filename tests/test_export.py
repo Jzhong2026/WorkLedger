@@ -1,11 +1,12 @@
 """Tests for retrospective Markdown export."""
 from __future__ import annotations
 
+import json
 from datetime import UTC, date, datetime
 
 from workledger.learning_models import LessonCreate
 from workledger.schemas import AccomplishmentCreate, CaseCreate, EventCreate
-from workledger.services import events, export, learning, retrospectives, work_items
+from workledger.services import events, export, learning, retrospectives, sync_state, work_items
 from workledger.work_item_models import WorkItemCreate
 
 
@@ -176,3 +177,93 @@ def test_week_period_runs_monday_to_today():
     assert period_range("week", today=wednesday) == ("2026-11-23", "2026-11-25")
     monday = date(2026, 11, 23)
     assert period_range("week", today=monday) == ("2026-11-23", "2026-11-23")
+
+
+def test_retrospective_mine_groups_events_by_source(conn):
+    sync_state.record_success(conn, "jira", {"my_account_id": "acc-jason"})
+    sync_state.record_success(conn, "bitbucket:transfinderorg/core", {"my_uuid": "{jason}"})
+    today = date.today()
+    now = datetime.combine(today, datetime.min.time())
+    events.create_event(conn, EventCreate(
+        event_type="manual", occurred_at=now, summary="Mine Jira", source_agent="jira-import",
+        jira_key="RW-1", extra_json=json.dumps({"assignee_account_id": "acc-jason"}),
+    ))
+    events.create_event(conn, EventCreate(
+        event_type="manual", occurred_at=now, summary="Other Jira", source_agent="jira-import",
+        jira_key="RW-2", extra_json=json.dumps({"assignee_account_id": "acc-other"}),
+    ))
+    events.create_event(conn, EventCreate(
+        event_type="manual", occurred_at=now, summary="Human",
+    ))
+    events.create_event(conn, EventCreate(
+        event_type="pr_created", occurred_at=now, summary="Merged PR", source_agent="bitbucket-sync",
+        repo="transfinderorg/core", pr_number=1,
+        extra_json=json.dumps({
+            "state": "MERGED", "author_uuid": "{jason}", "reviewers": [],
+            "bitbucket_updated": now.isoformat(),
+        }),
+    ))
+
+    result = export.retrospective_page(conn, "week", page=1, page_size=100, today=today, scope="mine")
+
+    assert result["scope"] == "mine"
+    assert {e["summary"] for e in result["events"]} == {"Mine Jira", "Human", "Merged PR"}
+    assert [e["summary"] for e in result["events_by_source"]["jira"]] == ["Mine Jira"]
+    assert [e["summary"] for e in result["events_by_source"]["bitbucket"]] == ["Merged PR"]
+    assert [e["summary"] for e in result["events_by_source"]["human"]] == ["Human"]
+
+
+def test_retrospective_page_defaults_to_mine_for_linked_records_and_all_remains_explicit(conn):
+    sync_state.record_success(conn, "jira", {"my_account_id": "acc-jason"})
+    occurred = datetime(2026, 11, 24, 12, tzinfo=UTC)
+    mine = events.create_event(conn, EventCreate(
+        event_type="manual", occurred_at=occurred, summary="Mine Jira", source_agent="jira-import",
+        extra_json=json.dumps({"assignee_account_id": "acc-jason"}),
+    ))
+    other = events.create_event(conn, EventCreate(
+        event_type="manual", occurred_at=occurred, summary="Other Jira", source_agent="jira-import",
+        extra_json=json.dumps({"assignee_account_id": "acc-other"}),
+    ))
+    for event, suffix in ((mine, "mine"), (other, "other")):
+        retrospectives.create_accomplishment(conn, AccomplishmentCreate(
+            title=f"Accomplishment {suffix}", occurred_at=occurred, event_id=event["id"],
+        ))
+        retrospectives.create_case(conn, CaseCreate(
+            title=f"Case {suffix}", occurred_at=occurred, event_id=event["id"],
+        ))
+    retrospectives.create_accomplishment(conn, AccomplishmentCreate(
+        title="Manual accomplishment", occurred_at=occurred,
+    ))
+    retrospectives.create_case(conn, CaseCreate(title="Manual case", occurred_at=occurred))
+
+    result = export.retrospective_page(conn, "week", today=date(2026, 11, 25))
+
+    assert result["scope"] == "mine"
+    assert {item["title"] for item in result["accomplishments"]} == {"Accomplishment mine", "Manual accomplishment"}
+    assert {item["title"] for item in result["cases"]} == {"Case mine", "Manual case"}
+
+    all_result = export.retrospective_page(conn, "week", today=date(2026, 11, 25), scope="all")
+    assert all_result["scope"] == "all"
+    assert {item["title"] for item in all_result["accomplishments"]} == {
+        "Accomplishment mine", "Accomplishment other", "Manual accomplishment",
+    }
+    assert {item["title"] for item in all_result["cases"]} == {
+        "Case mine", "Case other", "Manual case",
+    }
+
+
+def test_retrospective_source_groups_contain_only_the_current_page_and_omit_empty_groups(conn):
+    events.create_event(conn, EventCreate(
+        event_type="manual", occurred_at=datetime(2026, 11, 24, 12, tzinfo=UTC), summary="Newest human",
+    ))
+    events.create_event(conn, EventCreate(
+        event_type="manual", occurred_at=datetime(2026, 11, 23, 12, tzinfo=UTC), summary="Older Jira",
+        source_agent="jira-import", extra_json=json.dumps({"assignee_account_id": "acc-jason"}),
+    ))
+
+    result = export.retrospective_page(
+        conn, "week", page=1, page_size=1, today=date(2026, 11, 25), scope="all",
+    )
+
+    assert [event["summary"] for event in result["events"]] == ["Newest human"]
+    assert result["events_by_source"] == {"human": result["events"]}

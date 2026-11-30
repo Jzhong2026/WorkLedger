@@ -14,12 +14,19 @@ import type { LessonOutcome } from '@/types/learning'
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
-const periods = ['month', 'quarter', 'year', 'all'] as const
+const periods = ['week', 'month', 'quarter', 'year', 'all'] as const
 type Period = typeof periods[number]
-const period = ref<Period>('year')
+const period = ref<Period>('week')
+const scopes = ['mine', 'all'] as const
+const scope = ref<typeof scopes[number]>('mine')
 const page = ref(1)
 const pageSize = 20
-const { data, loading, error, run } = useAsync(() => api.retrospective(period.value, page.value, pageSize))
+const { data, loading, error, run } = useAsync(() => api.retrospective(period.value, page.value, pageSize, scope.value))
+const eventSections = [
+  { key: 'human', label: 'Human records' },
+  { key: 'jira', label: 'Jira snapshots' },
+  { key: 'bitbucket', label: 'Bitbucket PRs' },
+] as const
 const { data: agent } = useAsync(() => api.agentStatus())
 const agentReady = computed(() => !!(agent.value?.enabled && agent.value.key_configured && agent.value.cli_available))
 const narrative = ref<Narrative | null>(null)
@@ -71,6 +78,16 @@ function setPeriod(value: Period) {
   void run()
 }
 
+function setScope(value: typeof scope.value) {
+  if (scope.value === value) return
+  scope.value = value
+  page.value = 1
+  narrative.value = null
+  narrativeBusy.value = false
+  narrativeRequest++
+  void run()
+}
+
 function goToPage(value: number) {
   page.value = value
   void run()
@@ -94,8 +111,9 @@ async function download() {
   if (exportBusy.value) return
   exportBusy.value = true
   const selection = period.value
+  const selectedScope = scope.value
   try {
-    const markdown = await api.exportMarkdown(selection)
+    const markdown = await api.exportMarkdown(selection, selectedScope)
     const url = URL.createObjectURL(new Blob([markdown], { type: 'text/markdown' }))
     const link = document.createElement('a')
     link.href = url
@@ -114,8 +132,9 @@ async function synthesize() {
   if (!agentReady.value || narrativeBusy.value) return
   narrativeBusy.value = true
   const request = ++narrativeRequest
+  const selectedScope = scope.value
   try {
-    const result = await api.exportNarrative(period.value)
+    const result = await api.exportNarrative(period.value, selectedScope)
     if (request === narrativeRequest) narrative.value = result
   } catch (error) {
     if (request === narrativeRequest) toast.error(errorMessage(error))
@@ -148,6 +167,10 @@ async function synthesize() {
   <div class="card-actions" aria-label="Review period">
     <button v-for="value in periods" :key="value" type="button" :class="{ 'ghost-btn': period !== value }"
       :aria-pressed="period === value" @click="setPeriod(value)">{{ value === 'all' ? 'All time' : value }}</button>
+  </div>
+  <div class="card-actions" aria-label="Review scope">
+    <button v-for="value in scopes" :key="value" type="button" :class="{ 'ghost-btn': scope !== value }"
+      :aria-pressed="scope === value" @click="setScope(value)">{{ value === 'mine' ? 'Mine' : 'All' }}</button>
   </div>
   <p v-if="data && !loading && !error" class="meta">{{ data.date_from }} — {{ data.date_to }}</p>
   <div class="card-actions">
@@ -258,10 +281,15 @@ async function synthesize() {
     </template>
 
     <h2>Work events ({{ data.totals.events }})</h2>
-    <div v-if="data.events.length" class="card-list">
-      <EventCard v-for="event in data.events" :key="event.id" :event="event" />
-    </div>
-    <EmptyState v-else :message="data.totals.events ? 'No work events on this page.' : 'No work events in this period.'" />
+    <template v-for="section in eventSections" :key="section.key">
+      <section v-if="data.events_by_source[section.key]?.length" class="event-source">
+        <h3>{{ section.label }} ({{ data.events_by_source[section.key]?.length }})</h3>
+        <div class="card-list">
+          <EventCard v-for="event in data.events_by_source[section.key]" :key="event.id" :event="event" />
+        </div>
+      </section>
+    </template>
+    <EmptyState v-if="!data.events.length" :message="data.totals.events ? 'No work events on this page.' : 'No work events in this period.'" />
 
     <div v-if="pageCount > 1" class="card-actions pages">
       <button class="ghost-btn" :disabled="page <= 1" @click="goToPage(page - 1)">Previous page</button>

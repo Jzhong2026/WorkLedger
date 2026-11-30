@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 
 from ..db import DatabaseError
 from ..schemas import AccomplishmentCreate, AccomplishmentUpdate, CaseCreate, CaseUpdate
+from .sources import mine_predicate
 
 
 def _now() -> str:
@@ -99,22 +100,35 @@ def list_accomplishments(
     highlight_only: bool = False,
     page: int = 1,
     page_size: int = 20,
+    scope: str | None = None,
 ) -> tuple[list[dict], int]:
+    if scope not in (None, "all", "mine"):
+        raise ValueError("Scope must be 'all' or 'mine'.")
     conditions = []
     params: list = []
     if date_from:
-        conditions.append("occurred_at >= ?")
+        conditions.append("r.occurred_at >= ?")
         params.append(date_from)
     if date_to:
-        conditions.append("occurred_at <= ?")
+        conditions.append("r.occurred_at <= ?")
         params.append(date_to + " 23:59:59")
     if highlight_only:
-        conditions.append("is_highlight = 1")
+        conditions.append("r.is_highlight = 1")
+    joins = ""
+    if scope is not None:
+        joins = "LEFT JOIN work_events e ON e.id = r.event_id"
+        if scope == "mine":
+            mine_sql, mine_params = mine_predicate(conn, alias="e")
+            conditions.append(f"(e.id IS NULL OR {mine_sql})")
+            params.extend(mine_params)
     where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
-    total = conn.execute(f"SELECT COUNT(*) AS c FROM accomplishments {where}", params).fetchone()["c"]
+    total = conn.execute(
+        f"SELECT COUNT(*) AS c FROM accomplishments r {joins} {where}", params,
+    ).fetchone()["c"]
     offset = (page - 1) * page_size
     rows = conn.execute(
-        f"SELECT * FROM accomplishments {where} ORDER BY occurred_at DESC, id DESC LIMIT ? OFFSET ?",
+        f"SELECT r.* FROM accomplishments r {joins} {where} "
+        "ORDER BY r.occurred_at DESC, r.id DESC LIMIT ? OFFSET ?",
         params + [page_size, offset],
     ).fetchall()
     return [_bool_fields(dict(r), ("is_highlight", "user_edited")) for r in rows], total
@@ -191,20 +205,33 @@ def list_cases(
     date_to: str | None = None,
     page: int = 1,
     page_size: int = 20,
+    scope: str | None = None,
 ) -> tuple[list[dict], int]:
+    if scope not in (None, "all", "mine"):
+        raise ValueError("Scope must be 'all' or 'mine'.")
     conditions = []
     params: list = []
     if date_from:
-        conditions.append("occurred_at >= ?")
+        conditions.append("r.occurred_at >= ?")
         params.append(date_from)
     if date_to:
-        conditions.append("occurred_at <= ?")
+        conditions.append("r.occurred_at <= ?")
         params.append(date_to + " 23:59:59")
+    joins = ""
+    if scope is not None:
+        joins = "LEFT JOIN work_events e ON e.id = r.event_id"
+        if scope == "mine":
+            mine_sql, mine_params = mine_predicate(conn, alias="e")
+            conditions.append(f"(e.id IS NULL OR {mine_sql})")
+            params.extend(mine_params)
     where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
-    total = conn.execute(f"SELECT COUNT(*) AS c FROM cases {where}", params).fetchone()["c"]
+    total = conn.execute(
+        f"SELECT COUNT(*) AS c FROM cases r {joins} {where}", params,
+    ).fetchone()["c"]
     offset = (page - 1) * page_size
     rows = conn.execute(
-        f"SELECT * FROM cases {where} ORDER BY occurred_at DESC, id DESC LIMIT ? OFFSET ?",
+        f"SELECT r.* FROM cases r {joins} {where} "
+        "ORDER BY r.occurred_at DESC, r.id DESC LIMIT ? OFFSET ?",
         params + [page_size, offset],
     ).fetchall()
     return [_bool_fields(dict(r), ("root_cause_confirmed", "verification_done", "user_edited")) for r in rows], total

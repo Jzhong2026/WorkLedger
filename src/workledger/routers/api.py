@@ -265,10 +265,11 @@ def retrospective(
     period: Period = "year",
     page: int = Query(1, ge=1),
     page_size: int = Query(100, ge=1, le=100),
+    scope: Literal["all", "mine"] = "mine",
 ):
     from ..services.export import retrospective_page
 
-    return retrospective_page(_conn(), period, page=page, page_size=page_size)
+    return retrospective_page(_conn(), period, page=page, page_size=page_size, scope=scope)
 
 
 # --- Agent settings ---

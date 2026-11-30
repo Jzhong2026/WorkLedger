@@ -108,7 +108,10 @@ def period_range(period: str, *, today: date | None = None) -> tuple[str, str]:
 def retrospective_page(
     conn: sqlite3.Connection, period: str = "year", *,
     page: int = 1, page_size: int = _PAGE_SIZE, today: date | None = None,
+    scope: str = "mine",
 ) -> dict:
+    if scope not in ("all", "mine"):
+        raise ValueError("Scope must be 'all' or 'mine'.")
     if page < 1 or not 1 <= page_size <= _PAGE_SIZE:
         raise ValueError(f"Page must be positive and page size must be between 1 and {_PAGE_SIZE}.")
     date_from, date_to = period_range(period, today=today)
@@ -116,10 +119,17 @@ def retrospective_page(
     items = {}
     totals = {}
     for key, _, fetch in _SECTIONS:
-        items[key], totals[key] = fetch(conn, **window)
+        scoped = key in ("accomplishments", "cases", "events")
+        items[key], totals[key] = fetch(conn, **({**window, "scope": scope} if scoped else window))
+    events_by_source = {
+        src: [event for event in items["events"] if event_source(event.get("source_agent")) == src]
+        for src in ("human", "jira", "bitbucket")
+    }
+    events_by_source = {key: value for key, value in events_by_source.items() if value}
     return {
-        "period": period, "date_from": date_from, "date_to": date_to,
-        **items, "totals": totals, "page": page, "page_size": page_size,
+        "period": period, "date_from": date_from, "date_to": date_to, "scope": scope,
+        **items, "events_by_source": events_by_source, "totals": totals,
+        "page": page, "page_size": page_size,
         "pages": (max(totals.values()) + page_size - 1) // page_size,
     }
 

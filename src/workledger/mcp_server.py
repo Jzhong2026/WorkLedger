@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from datetime import date, datetime
+from typing import Literal
 
 from mcp.server.mcpserver import MCPServer
 
@@ -287,12 +288,17 @@ def record_case(
 
 
 @mcp.tool()
-def retrospective(period: str = "year", page: int = 1, page_size: int = 100) -> str:
-    """Get a page of accomplishments, cases, and events for week|month|quarter|year|all."""
+def retrospective(
+    period: str = "year", page: int = 1, page_size: int = 100,
+    scope: Literal["all", "mine"] = "mine",
+) -> str:
+    """Get a page of accomplishments, cases, and events for week|month|quarter|year|all.
+    scope: all|mine; defaults to mine, which keeps my events and linked retrospective records.
+    """
     try:
         from .services.export import retrospective_page
 
-        result = retrospective_page(_conn(), period, page=page, page_size=page_size)
+        result = retrospective_page(_conn(), period, page=page, page_size=page_size, scope=scope)
         return json.dumps(result, ensure_ascii=False)
     except _TOOL_ERRORS as e:
         return _err(e)

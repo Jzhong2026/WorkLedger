@@ -28,9 +28,9 @@ def my_identities(conn: sqlite3.Connection) -> tuple[str | None, str | None]:
     return account_id, uuid
 
 
-def mine_predicate(conn: sqlite3.Connection, alias: str = "") -> tuple[str, list]:
+def mine_predicate(conn: sqlite3.Connection, alias: str = "work_events") -> tuple[str, list]:
     account_id, uuid = my_identities(conn)
-    p = f"{alias}." if alias else ""
+    p = f"{alias}." if alias else "work_events."
     sql = f"""(
   COALESCE({p}source_agent, '') NOT IN ('jira-import', 'bitbucket-sync')
   OR ({p}source_agent = 'jira-import' AND json_valid({p}extra_json) AND (
@@ -55,7 +55,7 @@ def mine_predicate(conn: sqlite3.Connection, alias: str = "") -> tuple[str, list
     return sql, [account_id, account_id, uuid, uuid, uuid, uuid]
 
 
-def mine_predicate_named(conn: sqlite3.Connection, alias: str = "") -> tuple[str, dict]:
+def mine_predicate_named(conn: sqlite3.Connection, alias: str = "work_events") -> tuple[str, dict]:
     sql, values = mine_predicate(conn, alias)
     names = ["my_account_id", "my_account_id", "my_uuid", "my_uuid", "my_uuid", "my_uuid"]
     for name in names:

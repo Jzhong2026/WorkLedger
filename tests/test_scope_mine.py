@@ -11,7 +11,15 @@ from workledger.db import get_connection
 from workledger.routers import summary as summary_router
 from workledger.routers import work_review as work_review_router
 from workledger.schemas import AccomplishmentCreate, EventCreate
-from workledger.services import events, master_data, retrospectives, summary, sync_state, work_review
+from workledger.services import (
+    events,
+    master_data,
+    retrospectives,
+    sources,
+    summary,
+    sync_state,
+    work_review,
+)
 from workledger.services import export as export_service
 
 
@@ -203,3 +211,90 @@ def test_mine_includes_historical_participant_and_work_item(conn):
     result = summary.project_summary(conn, "RW", "7d", scope="mine")
     assert {t["key"] for t in result["tickets"]["open"]} == {"RW-101"}
     assert result["tickets"]["counts"]["done"] == 1
+
+
+@pytest.mark.parametrize("evidence", ["work_item", "authored_pr"])
+@pytest.mark.parametrize("parameter_style", ["qmark", "named"])
+@pytest.mark.parametrize("alias_kwargs", [{}, {"alias": ""}], ids=["default-alias", "empty-alias"])
+def test_default_mine_predicate_correlates_evidence_to_outer_event(
+    conn, evidence, parameter_style, alias_kwargs,
+):
+    from workledger.services import work_items
+    from workledger.work_item_models import WorkItemCreate
+
+    sync_state.record_success(conn, "jira", {"my_account_id": "acc-jason"})
+    sync_state.record_success(conn, "bitbucket:transfinderorg/core", {"my_uuid": "{jason}"})
+    rw = master_data.create_project(conn, name="RW", key="RW")
+    now = datetime.now(UTC)
+    extra_json = json.dumps({"assignee_account_id": None, "status": "In Progress",
+                             "status_category": "indeterminate"})
+    unrelated = events.create_event(conn, EventCreate(
+        event_type="manual", occurred_at=now, summary="Unrelated", source_agent="jira-import",
+        jira_key="RW-OTHER", extra_json=extra_json,
+    ))
+    matching = events.create_event(conn, EventCreate(
+        event_type="manual", occurred_at=now, summary="Matching", source_agent="jira-import",
+        jira_key="RW-MINE", extra_json=extra_json,
+    ))
+    if evidence == "work_item":
+        work_items.create_work_item(conn, WorkItemCreate(
+            title="Tracked", jira_key="RW-MINE", project_id=rw["id"],
+        ))
+    else:
+        events.create_event(conn, EventCreate(
+            event_type="pr_created", occurred_at=now, summary="My PR for RW-MINE",
+            source_agent="bitbucket-sync", jira_key="RW-MINE", repo="transfinderorg/core",
+            pr_number=1, extra_json=json.dumps({
+                "state": "OPEN", "author_uuid": "{jason}", "reviewers": [],
+                "jira_keys": ["RW-MINE"], "bitbucket_updated": now.isoformat(),
+            }),
+        ))
+
+    if parameter_style == "qmark":
+        mine_sql, mine_params = sources.mine_predicate(conn, **alias_kwargs)
+        rows = {
+            event["id"]: conn.execute(
+                f"SELECT id FROM work_events WHERE id = ? AND {mine_sql}",
+                (event["id"], *mine_params),
+            ).fetchone()
+            for event in (unrelated, matching)
+        }
+    else:
+        mine_sql, mine_params = sources.mine_predicate_named(conn, **alias_kwargs)
+        rows = {
+            event["id"]: conn.execute(
+                f"SELECT id FROM work_events WHERE id = :event_id AND {mine_sql}",
+                {"event_id": event["id"], **mine_params},
+            ).fetchone()
+            for event in (unrelated, matching)
+        }
+
+    assert rows[unrelated["id"]] is None
+    assert rows[matching["id"]] is not None
+
+
+def test_jira_reimport_preserves_historical_participant_identity(conn):
+    from workledger.services import jira_import
+
+    issue = {
+        "key": "RW-PARTICIPANT", "summary": "Previously assigned to me",
+        "created": "2026-11-01T09:00:00+00:00", "updated": "2026-11-01T09:00:00+00:00",
+        "assignee": {"accountId": "acc-jason", "displayName": "Jason"},
+    }
+    assert jira_import.import_issues(
+        conn, [issue], project_key="RW", project_name="RW",
+    ) == {"created": 1, "updated": 0, "unchanged": 0}
+
+    reassigned = {
+        **issue, "updated": "2026-11-02T09:00:00+00:00", "assignee": None,
+    }
+    assert jira_import.import_issues(
+        conn, [reassigned], project_key="RW", project_name="RW",
+    ) == {"created": 0, "updated": 1, "unchanged": 0}
+
+    row = conn.execute(
+        "SELECT extra_json FROM work_events WHERE jira_key = 'RW-PARTICIPANT'",
+    ).fetchone()
+    extra = json.loads(row["extra_json"])
+    assert extra["assignee_account_id"] is None
+    assert "acc-jason" in extra["participant_account_ids"]

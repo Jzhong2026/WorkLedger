@@ -28,6 +28,32 @@ def _seed(conn):
     return source
 
 
+def _seed_scoped_retrospective(conn):
+    sync_state.record_success(conn, "jira", {"my_account_id": "acc-jason"})
+    occurred = datetime(2026, 6, 1, 12, tzinfo=UTC)
+    mine = events.create_event(conn, EventCreate(
+        event_type="manual", occurred_at=occurred, summary="Mine Jira", source_agent="jira-import",
+        extra_json=json.dumps({"assignee_account_id": "acc-jason"}),
+    ))
+    other = events.create_event(conn, EventCreate(
+        event_type="manual", occurred_at=occurred, summary="Other Jira", source_agent="jira-import",
+        extra_json=json.dumps({"assignee_account_id": "acc-other"}),
+    ))
+    for event, owner in ((mine, "Mine"), (other, "Other")):
+        retrospectives.create_accomplishment(conn, AccomplishmentCreate(
+            title=f"{owner} accomplishment", occurred_at=occurred, event_id=event["id"],
+        ))
+        retrospectives.create_case(conn, CaseCreate(
+            title=f"{owner} case", occurred_at=occurred, event_id=event["id"],
+        ))
+    for title in ("Manual accomplishment", "Second manual accomplishment"):
+        retrospectives.create_accomplishment(conn, AccomplishmentCreate(
+            title=title, occurred_at=occurred,
+        ))
+    for title in ("Manual case", "Second manual case"):
+        retrospectives.create_case(conn, CaseCreate(title=title, occurred_at=occurred))
+
+
 def _utc_for_local_time(value: str) -> str:
     return datetime.fromisoformat(value).astimezone(UTC).strftime("%Y-%m-%d %H:%M:%S")
 
@@ -250,6 +276,52 @@ def test_retrospective_page_defaults_to_mine_for_linked_records_and_all_remains_
     assert {item["title"] for item in all_result["cases"]} == {
         "Case mine", "Case other", "Manual case",
     }
+
+
+def test_export_mine_excludes_other_linked_accomplishments_and_cases(conn, monkeypatch):
+    _seed_scoped_retrospective(conn)
+    monkeypatch.setattr(export, "_PAGE_SIZE", 2)
+
+    mine = export.export_markdown(conn, "all", scope="mine")
+
+    for title in (
+        "Mine accomplishment", "Manual accomplishment", "Second manual accomplishment",
+        "Mine case", "Manual case", "Second manual case",
+    ):
+        assert title in mine
+    assert "Other accomplishment" not in mine
+    assert "Other case" not in mine
+    assert "Other Jira" not in mine
+    assert "## Accomplishments (3)" in mine
+    assert "## Cases & Lessons (3)" in mine
+
+    all_records = export.export_markdown(conn, "all", scope="all")
+
+    for title in (
+        "Mine accomplishment", "Other accomplishment", "Manual accomplishment", "Second manual accomplishment",
+        "Mine case", "Other case", "Manual case", "Second manual case",
+    ):
+        assert title in all_records
+    assert "## Accomplishments (4)" in all_records
+    assert "## Cases & Lessons (4)" in all_records
+
+
+def test_narrative_input_mine_scope_totals(conn, monkeypatch):
+    _seed_scoped_retrospective(conn)
+    monkeypatch.setattr(export, "_PAGE_SIZE", 2)
+
+    bounded, coverage = export.narrative_input(conn, "all", scope="mine")
+
+    assert coverage["totals"]["accomplishments"] == 3
+    assert coverage["totals"]["cases"] == 3
+    assert coverage["included"]["accomplishments"] == 3
+    assert coverage["included"]["cases"] == 3
+    assert "Other accomplishment" not in bounded
+    assert "Other case" not in bounded
+
+    _, all_coverage = export.narrative_input(conn, "all", scope="all")
+    assert all_coverage["totals"]["accomplishments"] == 4
+    assert all_coverage["totals"]["cases"] == 4
 
 
 def test_retrospective_source_groups_contain_only_the_current_page_and_omit_empty_groups(conn):

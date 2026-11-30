@@ -87,6 +87,10 @@ _SECTIONS = (
 )
 
 
+def _section_window(key: str, window: dict, scope: str) -> dict:
+    return {**window, "scope": scope} if key in ("accomplishments", "cases", "events") else window
+
+
 def period_range(period: str, *, today: date | None = None) -> tuple[str, str]:
     today = today or date.today()
     if period == "week":
@@ -286,7 +290,7 @@ def _render_export(
     # A read snapshot keeps totals and all later pages consistent with the first page.
     conn.execute("SAVEPOINT retrospective_export")
     try:
-        first_pages = [fetch(conn, **({**window, "scope": scope} if key == "events" else window))
+        first_pages = [fetch(conn, **_section_window(key, window, scope))
                        for key, _, fetch in _SECTIONS]
         sections = zip(_SECTIONS, first_pages, strict=True)
         rendered = []
@@ -311,7 +315,7 @@ def _render_export(
                 page = 1
                 while page * _PAGE_SIZE < total:
                     page += 1
-                    more, _ = fetch(conn, page=page, **{**window, "scope": scope})
+                    more, _ = fetch(conn, page=page, **_section_window(key, window, scope))
                     all_rows.extend(more)
                 blocks = []
                 for src, sub in (("human", "Human records"), ("jira", "Jira snapshots"), ("bitbucket", "Bitbucket PRs")):
@@ -336,7 +340,7 @@ def _render_export(
                 if page * _PAGE_SIZE >= total or (max_chars is not None and budget < 32):
                     break
                 page += 1
-                rows, _ = fetch(conn, page=page, **({**window, "scope": scope} if key == "events" else window))
+                rows, _ = fetch(conn, page=page, **_section_window(key, window, scope))
             included[key] = len(blocks)
             count = str(total) if len(blocks) == total else f"{len(blocks)} of {total} included"
             parts.append(f"## {heading} ({count})")

@@ -79,3 +79,30 @@ class TestFTS:
         items, total = events.search_fts(conn, "shared", repo="org/a")
         assert total == 1
         assert items[0]["repo"] == "org/a"
+
+
+def test_ticket_key_and_digits_are_searchable(conn):
+    from workledger.schemas import EventCreate
+    from workledger.services import events
+    from datetime import UTC, datetime
+
+    events.create_event(conn, EventCreate(
+        event_type="manual", occurred_at=datetime.now(UTC),
+        summary="Atlas forms", jira_key="RW-82353", source_agent="jira-import",
+    ))
+    assert events.search_fts(conn, "RW-82353")[1] == 1
+    assert events.search_fts(conn, "82353")[1] == 1
+
+
+def test_ticket_key_index_updates_on_edit(conn):
+    from workledger.schemas import EventCreate, EventUpdate
+    from workledger.services import events
+    from datetime import UTC, datetime
+
+    row = events.create_event(conn, EventCreate(
+        event_type="manual", occurred_at=datetime.now(UTC),
+        summary="Atlas forms", jira_key="RW-82353",
+    ))
+    events.update_event(conn, row["id"], EventUpdate(jira_key="RW-99999"))
+    assert events.search_fts(conn, "82353")[1] == 0
+    assert events.search_fts(conn, "99999")[1] == 1

@@ -69,6 +69,41 @@ def test_acceptance_maps_to_verification(conn, tmp_path):
     assert conn.execute("SELECT stage FROM work_items WHERE jira_key='RW-906'").fetchone()[0] == "verification"
 
 
+def test_auto_work_item_gets_next_step(conn, tmp_path):
+    runner, _ = _runner(tmp_path, [_issue("RW-1")])
+    result = sync_jira.sync_jira(conn, runner=runner)
+    assert result["items_created"] == 1
+    row = conn.execute("SELECT next_step FROM work_items WHERE jira_key='RW-1'").fetchone()
+    assert row["next_step"] == "Continue RW-1 and record verified progress"
+
+
+def test_auto_verification_item_gets_verification_next_step(conn, tmp_path):
+    runner, _ = _runner(tmp_path, [_issue("RW-2", "Acceptance", "indeterminate")])
+    sync_jira.sync_jira(conn, runner=runner)
+    row = conn.execute("SELECT next_step FROM work_items WHERE jira_key='RW-2'").fetchone()
+    assert row["next_step"] == "Verify acceptance for RW-2 and attach evidence"
+
+
+def test_auto_done_item_gets_final_outcome_next_step(conn, tmp_path):
+    jira_import.import_issues(conn, [_issue("RW-3")], project_key="RW", project_name="RW")
+    runner, _ = _runner(tmp_path, [_issue("RW-3", "Done", "done", updated="2026-11-25T20:33:40.416-0500")])
+    result = sync_jira.sync_jira(conn, runner=runner)
+    assert result["items_created"] == 1
+    row = conn.execute("SELECT next_step FROM work_items WHERE jira_key='RW-3'").fetchone()
+    assert row["next_step"] == "Record final outcome for RW-3"
+
+
+def test_existing_item_next_step_is_not_overwritten(conn, tmp_path):
+    runner, _ = _runner(tmp_path, [_issue("RW-4")])
+    sync_jira.sync_jira(conn, runner=runner)
+    conn.execute("UPDATE work_items SET next_step='Keep my plan' WHERE jira_key='RW-4'")
+    runner2, _ = _runner(tmp_path, [_issue("RW-4")])
+    result = sync_jira.sync_jira(conn, runner=runner2)
+    assert result["items_created"] == 0
+    row = conn.execute("SELECT next_step FROM work_items WHERE jira_key='RW-4'").fetchone()
+    assert row["next_step"] == "Keep my plan"
+
+
 def test_other_assignee_gets_snapshot_not_item(conn, tmp_path):
     runner, _ = _runner(tmp_path, [_issue("RW-907", assignee="acc-joseph")])
     result = sync_jira.sync_jira(conn, runner=runner)

@@ -145,10 +145,15 @@ def _auto_work_items(conn, issues, previous, my_account_id) -> int:
         ).fetchone()
         if event is None:
             continue
+        next_step = {
+            "active": f"Continue {key} and record verified progress",
+            "verification": f"Verify acceptance for {key} and attach evidence",
+            "done": f"Record final outcome for {key}",
+        }.get(stage)
         work_items.create_work_item(conn, WorkItemCreate(
             title=issue.get("summary") or event["summary"], jira_key=key,
             project_id=event["project_id"], source_event_id=event["id"],
-            source_key=f"jira-item:{key}", actor="jira-sync", stage=stage,
+            source_key=f"jira-item:{key}", actor="jira-sync", stage=stage, next_step=next_step,
         ))
         created += 1
     return created

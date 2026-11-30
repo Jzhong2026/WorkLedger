@@ -4,6 +4,7 @@ import hashlib
 import json
 import sqlite3
 from datetime import UTC, datetime
+from typing import Literal
 
 from ..db import DatabaseError, write_transaction
 from ..schemas import EventCreate, TodoCreate
@@ -145,11 +146,12 @@ def list_work_items(
 
 def discover_events(
     conn: sqlite3.Connection, *, project_id: int | None = None, jira_key: str | None = None,
-    page: int = 1, page_size: int = 20,
+    scope: Literal["all", "mine"] = "mine", page: int = 1, page_size: int = 20,
 ) -> tuple[list[dict], int]:
     """Return historical records as events, including records with no work item."""
     return events.search_events(
-        conn, project_id=project_id, jira_key=jira_key.strip() if jira_key else None, page=page, page_size=page_size,
+        conn, project_id=project_id, jira_key=jira_key.strip() if jira_key else None,
+        scope=scope, page=page, page_size=page_size,
     )
 
 

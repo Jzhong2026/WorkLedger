@@ -59,7 +59,8 @@ watch(project, projectId => {
 })
 
 const sourcePage = ref(1)
-const sourceFilters = ref<{ project_id?: number; jira_key?: string }>({})
+const sourceScope = ref<'mine' | 'all'>('mine')
+const sourceFilters = ref<{ project_id?: number; jira_key?: string; scope?: 'mine' | 'all' }>({})
 const {
   data: sources, loading: sourcesLoading, error: sourcesError, run: reloadSources,
 } = useAsync(() => workItemsApi.discover({
@@ -73,8 +74,13 @@ function searchSources() {
   sourceFilters.value = {
     project_id: createProject.value ?? undefined,
     jira_key: jira.value.trim().toUpperCase() || undefined,
+    scope: sourceScope.value,
   }
   return reloadSources()
+}
+
+function applySourceScope() {
+  return sources.value ? searchSources() : Promise.resolve()
 }
 
 function sourceResultsPage(page: number) {
@@ -240,6 +246,13 @@ async function summarize() {
         <details class="nested-panel" :open="discoverFromLink">
           <summary>Link a Jira issue or an existing event</summary>
           <p class="meta">Uses the project and Jira key entered above to find local records.</p>
+          <label class="field source-scope">
+            <span class="field-label">Search scope</span>
+            <select v-model="sourceScope" @change="applySourceScope">
+              <option value="mine">Mine</option>
+              <option value="all">All</option>
+            </select>
+          </label>
           <p v-if="selectedSource" class="source-selection">
             <RouterLink :to="`/event/${selectedSource.id}`">
               {{ selectedSource.jira_key || `Event #${selectedSource.id}` }} · {{ selectedSource.summary }}
@@ -362,6 +375,7 @@ async function summarize() {
 .source-results { display: grid; gap: 6px; list-style: none; margin-top: 8px; }
 .source-results button { text-align: left; white-space: normal; }
 .source-results button[aria-pressed="true"] { border-color: var(--brand-500); }
+.source-scope { max-width: 14rem; margin: 8px 0; }
 .stage-board { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; }
 .stage-board h2 small { color: var(--text-3); font-weight: 500; font-variant-numeric: tabular-nums; }
 .stage-empty { padding: 16px; text-align: left; border-width: 1px; }

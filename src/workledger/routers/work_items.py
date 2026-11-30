@@ -1,6 +1,7 @@
 """REST endpoints for active work items and the work history they reference."""
 
 from datetime import date
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query
 
@@ -47,11 +48,13 @@ def create_work_item(data: WorkItemCreate) -> dict:
 def discover_events(
     project_id: int | None = Query(None, gt=0),
     jira_key: str | None = None,
+    scope: Literal["all", "mine"] = "mine",
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
 ) -> dict:
     items, total = work_items.discover_events(
-        get_connection(settings.db_path), project_id=project_id, jira_key=jira_key, page=page, page_size=page_size,
+        get_connection(settings.db_path), project_id=project_id, jira_key=jira_key, scope=scope,
+        page=page, page_size=page_size,
     )
     return _page(items, total, page, page_size)
 

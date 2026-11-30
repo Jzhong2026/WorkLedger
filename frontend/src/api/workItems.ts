@@ -21,13 +21,23 @@ async function openItems() {
   return { today: first.today, items }
 }
 
+export type DiscoverScope = 'all' | 'mine'
+
+export interface DiscoverFilters {
+  project_id?: number
+  jira_key?: string
+  scope?: DiscoverScope
+  page?: number
+  page_size?: number
+}
+
 export const workItemsApi = {
   list,
   openItems,
   create: (data: WorkItemCreate) => post<WorkItem>('/work-items', data),
   context: (id: number) => get<WorkItemContext>(`/work-items/${id}`),
   handoff: (id: number, data: WorkHandoff) => post<WorkItemContext>(`/work-items/${id}/handoffs`, data),
-  discover: (filters: Pick<WorkItemFilters, 'project_id' | 'jira_key' | 'page' | 'page_size'>) =>
+  discover: (filters: DiscoverFilters) =>
     get<Paginated<WorkEvent>>('/work-items/discover' + qs({ ...filters })),
   briefing: (data: { project_id?: number; question?: string }) =>
     post<WorkBriefing>('/work-review/briefing', data),

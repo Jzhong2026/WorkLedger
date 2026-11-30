@@ -12,13 +12,22 @@ const root = ref<HTMLElement | null>(null)
 let timer: ReturnType<typeof setInterval> | undefined
 
 const rows = computed(() => Object.values(states.value ?? {}))
+const inProgress = computed(() => syncing.value || rows.value.some(r =>
+  r.last_attempt_at && (!r.last_success_at || r.last_attempt_at > r.last_success_at) && !r.last_error
+))
 const tone = computed(() => {
+  if (inProgress.value) return 'busy'
   if (!rows.value.length) return 'idle'
   if (rows.value.some(r => r.last_error)) return 'error'
   if (rows.value.some(r => r.stale)) return 'stale'
   return 'ok'
 })
-const label = computed(() => ({ ok: 'Sync fresh', stale: 'Sync stale', error: 'Sync error', idle: 'Sync' }[tone.value]))
+const labels = { busy: 'Syncing…', ok: 'Sync fresh', stale: 'Sync stale', error: 'Sync error', idle: 'Sync' } as const
+const label = computed(() => labels[tone.value])
+
+function isTruncated(detail: Record<string, unknown>) {
+  return detail.truncated === true
+}
 
 function shortName(source: string) {
   return source.startsWith('bitbucket:') ? source.split('/').pop() ?? source : source
@@ -75,6 +84,7 @@ onBeforeUnmount(() => {
         <div class="sync-row-head">
           <strong>{{ shortName(r.source) }}</strong>
           <span v-if="r.stale" class="sync-badge stale">stale</span>
+          <span v-if="isTruncated(r.detail)" class="sync-badge stale">truncated</span>
           <span v-if="r.last_error" class="sync-badge error">error</span>
         </div>
         <span class="meta">Last success: {{ relative(r.last_success_at) }}</span>
@@ -86,3 +96,7 @@ onBeforeUnmount(() => {
     </div>
   </div>
 </template>
+
+<style scoped>
+.tone-busy .sync-dot { background: #2563eb; }
+</style>

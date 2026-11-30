@@ -1,5 +1,6 @@
 """Workflow regressions for linked work items and coherent, retriable handoffs."""
 
+import json
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime
@@ -12,7 +13,7 @@ from workledger import app as web
 from workledger.db import DatabaseError, close_connection, get_connection
 from workledger.learning_models import LessonCreate
 from workledger.schemas import EventCreate, TodoCreate
-from workledger.services import events, learning, master_data, todos, work_items
+from workledger.services import events, learning, master_data, sync_state, todos, work_items
 from workledger.work_item_models import HandoffCreate, HandoffTodo, WorkItemCreate
 
 
@@ -20,6 +21,15 @@ def _event(conn, summary: str, jira_key: str | None = None):
     return events.create_event(
         conn, EventCreate(event_type="manual", summary=summary, jira_key=jira_key, occurred_at=datetime.now(UTC)),
     )
+
+
+def _jira_event(conn, summary: str, jira_key: str, assignee: str):
+    return events.create_event(conn, EventCreate(
+        event_type="manual", occurred_at=datetime.now(UTC), source_agent="jira-import",
+        jira_key=jira_key, summary=summary,
+        extra_json=json.dumps({"assignee_account_id": assignee, "status": "In Progress",
+                               "status_category": "indeterminate"}),
+    ))
 
 
 def test_historical_records_are_discoverable_without_synthesizing_items(conn):
@@ -43,6 +53,46 @@ def test_historical_records_are_discoverable_without_synthesizing_items(conn):
     assert context["source_event"]["id"] == child["id"]
     assert context["parent_event"]["id"] == parent["id"]
     assert context["history"] == []
+
+
+def test_discover_is_paginated_and_defaults_to_mine(conn):
+    sync_state.record_success(conn, "jira", {"my_account_id": "acc-jason"})
+    for index in range(3):
+        _event(conn, f"Mine {index}")
+    for index in range(2):
+        _jira_event(conn, f"Other {index}", f"RW-{900 + index}", "acc-other")
+
+    records, total = work_items.discover_events(conn, page=1, page_size=2)
+    assert total == 3
+    assert len(records) == 2
+    assert all(not record["summary"].startswith("Other") for record in records)
+
+    all_records, all_total = work_items.discover_events(conn, page=1, page_size=100, scope="all")
+    assert all_total == 5
+    assert len(all_records) == 5
+
+
+def test_discover_route_defaults_to_mine_and_honors_all_scope(tmp_path, monkeypatch):
+    monkeypatch.setattr(web.settings, "workledger_data_dir", str(tmp_path / "work-item-discover-scope"))
+    with TestClient(web.create_app()) as client:
+        mine_event = {"event_type": "manual", "occurred_at": datetime.now(UTC).isoformat(), "summary": "Mine"}
+        other_event = {
+            "event_type": "manual", "occurred_at": datetime.now(UTC).isoformat(), "summary": "Other",
+            "source_agent": "jira-import", "jira_key": "RW-77",
+            "extra_json": json.dumps({"assignee_account_id": "acc-other"}),
+        }
+        assert client.post("/api/events", json=mine_event).status_code == 201
+        assert client.post("/api/events", json=other_event).status_code == 201
+
+        mine = client.get("/api/work-items/discover").json()
+        assert mine["total"] == 1
+        assert [event["summary"] for event in mine["items"]] == ["Mine"]
+        assert mine["pages"] == 1
+
+        every = client.get("/api/work-items/discover", params={"scope": "all"}).json()
+        assert every["total"] == 2
+        assert len(every["items"]) == 2
+        assert every["page"] == 1
 
 
 def test_create_idempotency_distinguishes_different_requests(conn):

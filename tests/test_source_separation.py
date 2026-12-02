@@ -7,7 +7,7 @@ from workledger.services import events, export, insights, work_review
 
 
 def _seed(conn):
-    now = datetime.now(UTC)
+    now = datetime.now().astimezone()
     for agent, summary in (("jira-import", "Jira snap"), ("jira-import", "Jira snap 2"),
                            ("bitbucket-sync", "PR anchor"), (None, "Human note")):
         events.create_event(conn, EventCreate(
@@ -21,12 +21,12 @@ def test_insights_by_source_and_human_only_by_type(conn):
     by_source = {r["label"]: r["value"] for r in result["by_source"]}
     assert by_source == {"jira": 2, "bitbucket": 1, "human": 1}
     by_type = {r["label"]: r["value"] for r in result["by_type"]}
-    assert by_type == {"manual": 1}  # 同步快照不再灌进 manual
+    assert by_type == {"manual": 1}
 
 
 def test_weekly_events_carry_source(conn):
     _seed(conn)
-    result = work_review.weekly_review(conn, scope="all")
+    result = work_review.weekly_review(conn, day=datetime.now().date(), scope="all")
     sources_by_summary = {e["summary"]: e["source"] for g in result["groups"] for e in g["events"]}
     assert sources_by_summary["Jira snap"] == "jira"
     assert sources_by_summary["PR anchor"] == "bitbucket"

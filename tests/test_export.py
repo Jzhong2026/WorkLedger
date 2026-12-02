@@ -162,7 +162,7 @@ class TestExport:
 
     def test_markdown_structure(self, conn):
         source = _seed(conn)
-        md = export.export_markdown(conn, "year")
+        md = export.export_markdown(conn, "year", today=date(2026, 6, 2))
         assert "# WorkLedger Retrospective" in md
         assert "## Accomplishments (1)" in md
         assert "Shipped search" in md
@@ -197,7 +197,18 @@ class TestExport:
 
 def test_week_period_is_monday_to_sunday():
     assert export.period_range("week", today=date(2026, 11, 25)) == ("2026-11-23", "2026-11-29")
-    assert export.period_range("week", today=date(2026, 11, 23)) == ("2026-11-23", "2026-11-29")
+    assert export.period_range("week", today=date(2026, 11, 23)) == ("2026-11-16", "2026-11-22")
+
+
+def test_export_and_retrospective_use_as_of_reference_date(conn):
+    # Monday: today's week is empty, as_of can point at last week instead.
+    assert export.period_range("week", as_of=date(2026, 6, 8)) == ("2026-06-08", "2026-06-14")
+    md = export.export_markdown(conn, "week", as_of=date(2026, 6, 1))
+    assert "_2026-06-01 → 2026-06-07_" in md
+    page = export.retrospective_page(conn, "week", as_of=date(2026, 6, 1), scope="all")
+    assert (page["date_from"], page["date_to"]) == ("2026-06-01", "2026-06-07")
+    month_page = export.retrospective_page(conn, "month", today=date(2026, 6, 1), scope="all")
+    assert month_page["date_to"] == "2026-06-01"
 
 
 def test_export_uses_source_label_and_activity_date(conn):

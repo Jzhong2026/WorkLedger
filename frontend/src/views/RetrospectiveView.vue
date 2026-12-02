@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { api, errorMessage } from '@/api/client'
 import { useAsync } from '@/composables/useAsync'
+import { defaultReviewDate, localDate } from '@/utils/reportDates'
 import { useToast } from '@/stores/toast'
 import Badge from '@/components/Badge.vue'
 import EmptyState from '@/components/EmptyState.vue'
@@ -21,7 +22,12 @@ const scopes = ['mine', 'all'] as const
 const scope = ref<typeof scopes[number]>('mine')
 const page = ref(1)
 const pageSize = 100
-const { data, loading, error, run } = useAsync(() => api.retrospective(period.value, page.value, pageSize, scope.value))
+
+const reference = route.query.as_of
+const asOf = ref(typeof reference === 'string' ? reference : defaultReviewDate())
+const reviewAsOf = computed(() => period.value === 'all' ? undefined : asOf.value || undefined)
+const { data, loading, error, run } = useAsync(() =>
+  api.retrospective(period.value, page.value, pageSize, scope.value, reviewAsOf.value))
 const eventSections = [
   { key: 'human', label: 'Human records' },
   { key: 'jira', label: 'Jira snapshots' },
@@ -42,8 +48,7 @@ let sourceRequest = 0
 const pageCount = computed(() => data.value?.pages ?? 0)
 
 function localToday() {
-  const now = new Date()
-  return [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-')
+  return localDate(new Date())
 }
 const entryDefaultDate = computed(() => {
   const end = data.value?.date_to
@@ -99,6 +104,29 @@ function setScope(value: typeof scope.value) {
   void run()
 }
 
+function shiftPeriod(direction: number) {
+  if (period.value === 'all') return
+  const date = new Date((asOf.value || (period.value === 'week' ? defaultReviewDate() : localToday())) + 'T12:00:00')
+  if (period.value === 'week') {
+    date.setDate(date.getDate() + 7 * direction)
+  } else {
+    const months = { month: 1, quarter: 3, year: 12 }[period.value]
+    const day = date.getDate()
+    date.setMonth(date.getMonth() + months * direction, 1)
+    const lastDay = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate()
+    date.setDate(Math.min(day, lastDay))
+  }
+  asOf.value = localDate(date)
+}
+
+watch(asOf, () => {
+  page.value = 1
+  narrative.value = null
+  narrativeBusy.value = false
+  narrativeRequest++
+  void run()
+})
+
 function goToPage(value: number) {
   page.value = value
   void run()
@@ -123,12 +151,13 @@ async function download() {
   exportBusy.value = true
   const selection = period.value
   const selectedScope = scope.value
+  const selectedAsOf = reviewAsOf.value
   try {
-    const markdown = await api.exportMarkdown(selection, selectedScope)
+    const markdown = await api.exportMarkdown(selection, selectedScope, selectedAsOf)
     const url = URL.createObjectURL(new Blob([markdown], { type: 'text/markdown' }))
     const link = document.createElement('a')
     link.href = url
-    link.download = `workledger-${selection}.md`
+    link.download = `workledger-${selection}${selectedAsOf ? '-' + selectedAsOf : ''}.md`
     link.click()
     setTimeout(() => URL.revokeObjectURL(url), 0)
     toast.success('Markdown exported')
@@ -145,7 +174,7 @@ async function synthesize() {
   const request = ++narrativeRequest
   const selectedScope = scope.value
   try {
-    const result = await api.exportNarrative(period.value, selectedScope)
+    const result = await api.exportNarrative(period.value, selectedScope, reviewAsOf.value)
     if (request === narrativeRequest) narrative.value = result
   } catch (error) {
     if (request === narrativeRequest) toast.error(errorMessage(error))
@@ -182,6 +211,12 @@ async function synthesize() {
   <div class="card-actions" aria-label="Review scope">
     <button v-for="value in scopes" :key="value" type="button" :class="{ 'ghost-btn': scope !== value }"
       :aria-pressed="scope === value" @click="setScope(value)">{{ value === 'mine' ? 'Mine' : 'All' }}</button>
+  </div>
+  <div class="card-actions review-navigation">
+    <label class="field"><span class="field-label">Period containing</span>
+      <input v-model="asOf" type="date" :disabled="period === 'all'" /></label>
+    <button class="ghost-btn" :disabled="period === 'all'" @click="shiftPeriod(-1)">Previous period</button>
+    <button class="ghost-btn" :disabled="period === 'all'" @click="shiftPeriod(1)">Next period</button>
   </div>
   <p v-if="data && !loading && !error" class="meta">{{ data.date_from }} — {{ data.date_to }}</p>
   <div class="card-actions">
@@ -315,4 +350,6 @@ async function synthesize() {
 .narrative-text { white-space: pre-wrap; }
 [aria-label="Review period"] button { text-transform: capitalize; }
 .pages { margin-top: 1rem; }
+.review-navigation { align-items: flex-end; margin-block: .75rem; }
+.review-navigation .field { width: 190px; }
 </style>

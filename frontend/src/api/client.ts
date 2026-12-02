@@ -93,12 +93,14 @@ export const api = {
   createAccomplishment: (b: AccomplishmentInput) => post<Accomplishment>('/accomplishments', b),
   listCases: (p: Record<string, unknown> = {}) => get<Paginated<Case>>('/cases' + qs(p)),
   createCase: (b: CaseInput) => post<Case>('/cases', b),
-  retrospective: (period: string, page: number, page_size: number, scope: 'all' | 'mine') =>
-    get<Retrospective>('/retrospective' + qs({ period, page, page_size, scope })),
+  retrospective: (period: string, page: number, page_size: number, scope: 'all' | 'mine', as_of?: string) =>
+    get<Retrospective>('/retrospective' + qs({ period, page, page_size, scope, as_of })),
 
   // Export
-  exportMarkdown: (period: string, scope: 'all' | 'mine') => get<string>('/export' + qs({ period, scope })),
-  exportNarrative: (period: string, scope: 'all' | 'mine') => post<Narrative>('/export/narrative', { period, scope }),
+  exportMarkdown: (period: string, scope: 'all' | 'mine', as_of?: string) =>
+    get<string>('/export' + qs({ period, scope, as_of })),
+  exportNarrative: (period: string, scope: 'all' | 'mine', as_of?: string) =>
+    post<Narrative>('/export/narrative', { period, scope, as_of }),
 
   // Inbox
   listInbox: (status?: string) => get<InboxNote[]>('/inbox' + qs({ status })),

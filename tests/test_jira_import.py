@@ -85,6 +85,26 @@ def test_import_stores_status_category_and_assignee_identity(conn):
     assert extra['assignee_name'] == 'JasonZhong'
 
 
+def test_import_stores_completion_timestamps(conn):
+    issue = {
+        'key': 'RW-901', 'summary': 'Done timing', 'created': '2026-11-01T09:00:00+0800',
+        'status': {'name': 'Done', 'statusCategory': {'key': 'done'}},
+        'statuscategorychangedate': '2026-11-24T19:17:47.120-0500',
+        'resolutiondate': '2026-11-24T19:17:47.095-0500',
+    }
+    import_issues(conn, [issue], project_key='RW', project_name='RW')
+    row = events.search_events(conn, jira_key='RW-901')[0][0]
+    extra = json.loads(row['extra_json'])
+    assert extra['jira_status_changed_at'] == '2026-11-24T19:17:47.120000-05:00'
+    assert extra['jira_resolved_at'] == '2026-11-24T19:17:47.095000-05:00'
+
+    # Clearing the Jira field must clear the stored timestamp instead of freezing it.
+    import_issues(conn, [{**issue, 'resolutiondate': None, 'updated': '2026-11-25T09:00:00+0800'}],
+                  project_key='RW', project_name='RW')
+    row = events.search_events(conn, jira_key='RW-901')[0][0]
+    assert 'jira_resolved_at' not in json.loads(row['extra_json'])
+
+
 def test_is_done_handles_chinese_legacy_statuses():
     from workledger.services.jira_import import is_done
     assert is_done(None, '已完成') is True

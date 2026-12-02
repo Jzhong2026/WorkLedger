@@ -22,6 +22,7 @@ from ..schemas import (
 )
 from ..services import events, retrospectives, todos
 from ..services.export import Period
+from ..services.reporting import event_window
 from .inputs import (
     ExpandedSearchRequest,
     NarrativeRequest,
@@ -50,6 +51,15 @@ def _date_window(
         "date_from": date_from.isoformat() if date_from is not None else None,
         "date_to": date_to.isoformat() if date_to is not None else None,
     }
+
+
+def _event_window(date_from: date | None, date_to: date | None, period: str | None, as_of: date | None):
+    bounds = _date_window(date_from, date_to)
+    try:
+        start, end = event_window(period, as_of, **bounds)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {"date_from": start, "date_to": end}
 
 
 def _page(items: list[dict], total: int, page: int, page_size: int) -> dict:
@@ -81,12 +91,15 @@ def search_events(
     page_size: int = Query(20, ge=1, le=100),
     source: Literal["human", "jira", "bitbucket"] | None = None,
     scope: Literal["all", "mine"] | None = None,
+    period: Literal["week"] | None = None,
+    as_of: date | None = None,
+    date_basis: Literal["activity", "occurred_at"] = "activity",
 ):
     items, total = events.search_events(
         _conn(), q=q, repo=repo, pr_number=pr_number, jira_key=jira_key,
         event_type=event_type, project_id=project_id, root_cause=root_cause,
         page=page, page_size=page_size, source=source, scope=scope,
-        **_date_window(date_from, date_to),
+        date_basis=date_basis, **_event_window(date_from, date_to, period, as_of),
     )
     return _page(items, total, page, page_size)
 
@@ -266,10 +279,12 @@ def retrospective(
     page: int = Query(1, ge=1),
     page_size: int = Query(100, ge=1, le=100),
     scope: Literal["all", "mine"] = "mine",
+    as_of: date | None = None,
 ):
+    """Read a retrospective page for the period containing as_of (defaults to today)."""
     from ..services.export import retrospective_page
 
-    return retrospective_page(_conn(), period, page=page, page_size=page_size, scope=scope)
+    return retrospective_page(_conn(), period, page=page, page_size=page_size, scope=scope, as_of=as_of)
 
 
 # --- Agent settings ---
@@ -496,12 +511,14 @@ def search_expanded(data: ExpandedSearchRequest):
 # --- Export ---
 
 @router.get("/export")
-def export_markdown(period: Period = "year", scope: Literal["all", "mine"] = "mine"):
-    """Export retrospective Markdown, defaulting to my work events."""
+def export_markdown(
+    period: Period = "year", scope: Literal["all", "mine"] = "mine", as_of: date | None = None,
+):
+    """Export retrospective Markdown for the period containing as_of, defaulting to my work events."""
     from fastapi.responses import PlainTextResponse
 
     from ..services import export
-    md = export.export_markdown(_conn(), period, scope=scope)
+    md = export.export_markdown(_conn(), period, as_of=as_of, scope=scope)
     return PlainTextResponse(md, media_type="text/markdown", headers={
         "Content-Disposition": f'attachment; filename="workledger-{period}.md"'
     })
@@ -514,13 +531,13 @@ def export_narrative(data: NarrativeRequest):
 
     today = date.today()
     try:
-        md, coverage = export.narrative_input(_conn(), data.period, today=today, scope=data.scope)
+        md, coverage = export.narrative_input(_conn(), data.period, as_of=data.as_of, today=today, scope=data.scope)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     result = synthesize_narrative(md, data.period, model=data.model)
     if not result.get("ok"):
         raise HTTPException(503, result.get("error") or "Agent unavailable. You can still export Markdown.")
-    date_from, date_to = export.period_range(data.period, today=today)
+    date_from, date_to = export.period_range(data.period, as_of=data.as_of, today=today)
     return {
         "period": data.period, "date_from": date_from, "date_to": date_to,
         "narrative": result["narrative"], "coverage": coverage,
@@ -535,10 +552,12 @@ def get_insights(
     date_to: date | None = None,
     project_id: int | None = Query(None, ge=0),
     scope: Literal["all", "mine"] = "mine",
+    period: Literal["week"] | None = None,
+    as_of: date | None = None,
 ):
     from ..services import insights
     return insights.get_insights(
-        _conn(), project_id=project_id, scope=scope, **_date_window(date_from, date_to),
+        _conn(), project_id=project_id, scope=scope, **_event_window(date_from, date_to, period, as_of),
     )
 
 

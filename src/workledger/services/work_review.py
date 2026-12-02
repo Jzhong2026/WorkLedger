@@ -8,6 +8,7 @@ from datetime import date, timedelta
 from .. import agent
 from ..db import DatabaseError
 from . import sources
+from .reporting import report_week
 from .sources import event_source
 
 # An event can be referenced by multiple handoffs. Choose a single reporting item
@@ -27,14 +28,14 @@ def weekly_review(
         raise ValueError("Scope must be 'all' or 'mine'.")
     conn.execute("SAVEPOINT weekly_review")
     try:
-        return _weekly_snapshot(conn, day or date.today(), project_id, scope)
+        return _weekly_snapshot(conn, day, project_id, scope)
     finally:
         conn.execute("RELEASE weekly_review")
 
 
-def _weekly_snapshot(conn: sqlite3.Connection, day: date, project_id: int | None, scope: str = "all") -> dict:
-    start = day - timedelta(days=day.weekday())
-    stop = start + timedelta(days=7)
+def _weekly_snapshot(conn: sqlite3.Connection, day: date | None, project_id: int | None, scope: str = "all") -> dict:
+    start, end = report_week(day)
+    stop = end + timedelta(days=1)
     params = {"start": start.isoformat(), "stop": stop.isoformat(), "project": project_id}
     if scope == "mine":
         mine_sql, mine_params = sources.mine_predicate_named(conn, alias="e")
@@ -42,12 +43,12 @@ def _weekly_snapshot(conn: sqlite3.Connection, day: date, project_id: int | None
         where_mine = f" AND {mine_sql}"
     else:
         where_mine = ""
-    activity_sql = sources.activity_sql("e")
+    activity_sql = sources.activity_sql("e", local=True)
     rows = conn.execute(f"""
         SELECT e.id, e.summary, e.event_type, e.occurred_at, e.repo, e.pr_number,
                e.jira_key, e.source_agent, e.extra_json, e.evidence_url, e.verification_done,
                e.verification_result, p.jira_key AS parent_key,
-               ({activity_sql}) AS activity_at,
+               ({sources.activity_sql("e")}) AS activity_at, ({activity_sql}) AS activity_local,
                i.id AS item_id, i.title AS item_title, h.actor AS actor
         FROM work_events e
         LEFT JOIN work_events p ON p.id = e.parent_event_id
@@ -102,7 +103,7 @@ def _weekly_snapshot(conn: sqlite3.Connection, day: date, project_id: int | None
           AND (:project IS NULL OR i.project_id = :project)
         ORDER BY u.recorded_at DESC, u.id DESC
     """, params)
-    return {"start": start.isoformat(), "end": (stop - timedelta(days=1)).isoformat(),
+    return {"start": start.isoformat(), "end": end.isoformat(),
             "groups": list(groups.values()), "reuse": [dict(row) for row in uses],
             "lessons": [dict(row) for row in lessons], **reviewed}
 

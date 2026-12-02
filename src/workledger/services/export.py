@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import date, timedelta
+from calendar import monthrange
+from datetime import date
 from typing import Literal
 
 from ..config import settings
 from . import events, retrospectives, sources
+from .reporting import report_week
 from .sources import event_source
 
 Period = Literal["week", "month", "quarter", "year", "all"]
@@ -93,35 +95,40 @@ def _section_window(key: str, window: dict, scope: str) -> dict:
     return {**window, "scope": scope, **({"date_basis": "activity"} if key == "events" else {})}
 
 
-def period_range(period: str, *, today: date | None = None) -> tuple[str, str]:
+def period_range(period: str, *, as_of: date | None = None, today: date | None = None) -> tuple[str, str]:
     today = today or date.today()
+    anchor = as_of or today
     if period == "week":
-        start = today - timedelta(days=today.weekday())
-        return start.isoformat(), (start + timedelta(days=6)).isoformat()
+        start, end = report_week(as_of, today=today)
+        return start.isoformat(), end.isoformat()
     elif period == "month":
-        start = today.replace(day=1)
+        start = anchor.replace(day=1)
+        end_month = anchor.month
     elif period == "quarter":
-        month = ((today.month - 1) // 3) * 3 + 1
-        start = today.replace(month=month, day=1)
+        month = ((anchor.month - 1) // 3) * 3 + 1
+        start = anchor.replace(month=month, day=1)
+        end_month = month + 2
     elif period == "year":
-        start = today.replace(month=1, day=1)
+        start = anchor.replace(month=1, day=1)
+        end_month = 12
     elif period == "all":
-        start = date(1970, 1, 1)
+        return "1970-01-01", anchor.isoformat()
     else:
         raise ValueError("Period must be week, month, quarter, year, or all.")
-    return start.isoformat(), today.isoformat()
+    end = date(anchor.year, end_month, monthrange(anchor.year, end_month)[1])
+    return start.isoformat(), (end if end < today else anchor).isoformat()
 
 
 def retrospective_page(
     conn: sqlite3.Connection, period: str = "year", *,
     page: int = 1, page_size: int = _PAGE_SIZE, today: date | None = None,
-    scope: str = "mine",
+    scope: str = "mine", as_of: date | None = None,
 ) -> dict:
     if scope not in ("all", "mine"):
         raise ValueError("Scope must be 'all' or 'mine'.")
     if page < 1 or not 1 <= page_size <= _PAGE_SIZE:
         raise ValueError(f"Page must be positive and page size must be between 1 and {_PAGE_SIZE}.")
-    date_from, date_to = period_range(period, today=today)
+    date_from, date_to = period_range(period, today=today, as_of=as_of)
     window = {"date_from": date_from, "date_to": date_to, "page": page, "page_size": page_size}
     items = {}
     totals = {}
@@ -199,10 +206,10 @@ def _event_lines(item: dict) -> list[str]:
     if item["jira_key"]:
         labels.append(item["jira_key"])
     reference = " · ".join(labels)
-    activity_at = item.get("activity_at") or item["occurred_at"]
+    activity_day = item["activity_date"]
     source = sources.event_source(item.get("source_agent"))
     label = source if source in ("jira", "bitbucket") else item["event_type"]
-    lines = [f"- `{activity_at[:10]}` **{label}** {reference} — {item['summary']}"]
+    lines = [f"- `{activity_day}` **{label}** {reference} — {item['summary']}"]
     if item["evidence_url"]:
         lines.append(f"  - Evidence: {item['evidence_url']}")
     if item["root_cause"]:
@@ -285,9 +292,9 @@ def _render_record(conn: sqlite3.Connection, key: str, record: dict) -> str:
 
 def _render_export(
     conn: sqlite3.Connection, period: str, *, max_chars: int | None = None, today: date | None = None,
-    scope: str = "mine",
+    scope: str = "mine", as_of: date | None = None,
 ) -> tuple[str, dict]:
-    date_from, date_to = period_range(period, today=today)
+    date_from, date_to = period_range(period, today=today, as_of=as_of)
     title = f"# WorkLedger Retrospective — {period}\n\n_{date_from} → {date_to}_"
     totals = {}
     included = {}
@@ -362,9 +369,10 @@ def _render_export(
 
 def export_markdown(
     conn: sqlite3.Connection, period: str = "year", *, today: date | None = None, scope: str = "mine",
+    as_of: date | None = None,
 ) -> str:
     """Return Markdown, defaulting to my work events."""
-    markdown, _ = _render_export(conn, period, today=today, scope=scope)
+    markdown, _ = _render_export(conn, period, today=today, as_of=as_of, scope=scope)
     return markdown
 
 
@@ -374,10 +382,11 @@ def narrative_input(
     *,
     max_chars: int = _NARRATIVE_CHARS,
     today: date | None = None,
+    as_of: date | None = None,
     scope: str = "mine",
 ) -> tuple[str, dict]:
     """Return bounded model input, defaulting to my work events, and exact coverage."""
-    markdown, coverage = _render_export(conn, period, max_chars=max_chars, today=today, scope=scope)
+    markdown, coverage = _render_export(conn, period, max_chars=max_chars, today=today, as_of=as_of, scope=scope)
     if not any(coverage["totals"].values()):
         raise ValueError("There are no records in this period.")
     if not any(coverage["included"].values()):

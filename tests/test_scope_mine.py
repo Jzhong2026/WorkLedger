@@ -32,7 +32,7 @@ def seeded(conn):
     sync_state.record_success(conn, "jira", {"my_account_id": "acc-jason"})
     sync_state.record_success(conn, "bitbucket:transfinderorg/core", {"my_uuid": "{jason}"})
     rw = master_data.create_project(conn, name="RW (Atlas)", key="RW")
-    now = datetime.now(UTC)
+    now = datetime.now().astimezone()
     events.create_event(conn, EventCreate(
         event_type="manual", occurred_at=now, summary="My ticket", source_agent="jira-import",
         jira_key="RW-1", project_id=None,
@@ -64,7 +64,7 @@ def test_daily_services_default_to_mine(seeded, conn):
     assert {t["key"] for t in project["tickets"]["open"]} == {"RW-1"}
     assert {p["pr_number"] for p in project["prs"]["items"]} == {1}
 
-    weekly = work_review.weekly_review(conn)
+    weekly = work_review.weekly_review(conn, day=date.today())
     summaries = {e["summary"] for group in weekly["groups"] for e in group["events"]}
     assert {"My ticket", "My PR"} <= summaries
     assert "Other ticket" not in summaries and "Other PR" not in summaries
@@ -80,8 +80,8 @@ def test_daily_services_default_to_mine(seeded, conn):
 
     all_project = summary.project_summary(conn, "RW", scope="all")
     assert all_project["scope"] == "all"
-    assert all_project["tickets"]["counts"]["open"] == 2
-    assert len(work_review.weekly_review(conn, scope="all")["groups"]) == 4
+    assert all_project["tickets"]["inventory"]["open"] == 2
+    assert len(work_review.weekly_review(conn, day=date.today(), scope="all")["groups"]) == 4
     assert "Other ticket" in export_service.export_markdown(conn, "all", scope="all")
     assert "Other ticket" in export_service.narrative_input(conn, "all", scope="all")[0]
 
@@ -108,12 +108,13 @@ def test_daily_routes_and_request_models_default_to_mine(seeded, conn, db_path, 
         assert project["scope"] == "mine"
         assert [t["key"] for t in project["tickets"]["open"]] == ["RW-1"]
         all_project = client.get("/api/summary/project?key=RW&scope=all").json()
-        assert all_project["tickets"]["counts"]["open"] == 2
+        assert all_project["tickets"]["inventory"]["open"] == 2
+        assert all_project["tickets"]["counts"] == all_project["tickets"]["inventory"]
 
-        weekly = client.get("/api/work-review/weekly").json()
+        weekly = client.get("/api/work-review/weekly", params={"day": date.today()}).json()
         weekly_summaries = {e["summary"] for g in weekly["groups"] for e in g["events"]}
         assert "Other ticket" not in weekly_summaries and "Other PR" not in weekly_summaries
-        all_weekly = client.get("/api/work-review/weekly?scope=all").json()
+        all_weekly = client.get("/api/work-review/weekly", params={"scope": "all", "day": date.today()}).json()
         assert "Other ticket" in {e["summary"] for g in all_weekly["groups"] for e in g["events"]}
 
         mine_markdown = client.get("/api/export?period=all").text
@@ -142,16 +143,17 @@ def test_daily_mcp_tools_default_to_mine(seeded, conn, monkeypatch):
     assert project["scope"] == "mine"
     assert [t["key"] for t in project["tickets"]["open"]] == ["RW-1"]
     all_project = json.loads(mcp_server.get_project_summary("RW", scope="all"))
-    assert all_project["tickets"]["counts"]["open"] == 2
+    assert all_project["tickets"]["inventory"]["open"] == 2
+    assert all_project["tickets"]["counts"] == all_project["tickets"]["inventory"]
 
     markdown = mcp_server.export_retrospective("all")
     assert "My ticket" in markdown and "Other ticket" not in markdown
     assert "Other ticket" in mcp_server.export_retrospective("all", scope="all")
 
-    weekly = json.loads(mcp_server.get_weekly_review())
+    weekly = json.loads(mcp_server.get_weekly_review(day=date.today()))
     summaries = {e["summary"] for group in weekly["groups"] for e in group["events"]}
     assert "Other ticket" not in summaries and "Other PR" not in summaries
-    all_weekly = json.loads(mcp_server.get_weekly_review(scope="all"))
+    all_weekly = json.loads(mcp_server.get_weekly_review(day=date.today(), scope="all"))
     assert "Other ticket" in {e["summary"] for g in all_weekly["groups"] for e in g["events"]}
 
     for tool, args in (
@@ -166,11 +168,11 @@ def test_summary_mine_filters_tickets_and_prs(seeded, conn):
     result = summary.project_summary(conn, "RW", "7d", scope="mine")
     assert result["scope"] == "mine"
     assert {t["key"] for t in result["tickets"]["open"]} == {"RW-1"}
-    assert result["tickets"]["counts"]["open"] == 1
+    assert result["tickets"]["inventory"]["open"] == 1
     assert {p["pr_number"] for p in result["prs"]["items"]} == {1}
     all_result = summary.project_summary(conn, "RW", "7d", scope="all")
     assert all_result["scope"] == "all"
-    assert all_result["tickets"]["counts"]["open"] == 2
+    assert all_result["tickets"]["inventory"]["open"] == 2
     with pytest.raises(ValueError):
         summary.project_summary(conn, "RW", "7d", scope="bogus")
 
@@ -183,7 +185,7 @@ def test_export_mine_filters_events_keeps_accomplishments(seeded, conn):
 
 
 def test_weekly_mine_filters_groups(seeded, conn):
-    result = work_review.weekly_review(conn, scope="mine")
+    result = work_review.weekly_review(conn, day=date.today(), scope="mine")
     summaries = [e["summary"] for g in result["groups"] for e in g["events"]]
     assert "My ticket" in summaries and "My PR" in summaries
     assert "Other ticket" not in summaries and "Other PR" not in summaries
@@ -249,11 +251,11 @@ def test_weekly_candidates_mine_excludes_other_records(seeded, conn, monkeypatch
     other_ids = {row["id"] for row in conn.execute(
         "SELECT id FROM work_events WHERE summary IN ('Other ticket', 'Other PR')")}
     assert other_ids
-    work_review.weekly_candidates(conn, scope="mine")
+    work_review.weekly_candidates(conn, day=date.today(), scope="mine")
     mine_records = captured[-1]
     assert {"My ticket", "My PR"} <= {r["summary"] for r in mine_records}
     assert not other_ids & {r["id"] for r in mine_records}
-    work_review.weekly_candidates(conn)  # default all still feeds every record
+    work_review.weekly_candidates(conn, day=date.today())  # default all still feeds every record
     assert other_ids <= {r["id"] for r in captured[-1]}
 
 
@@ -290,8 +292,8 @@ def test_mine_includes_done_ticket_with_my_merged_pr(conn):
     ))
     conn.execute("UPDATE work_events SET project_id=? WHERE jira_key='RW-81209'", (rw["id"],))
     result = summary.project_summary(conn, "RW", "7d", scope="mine")
-    assert result["tickets"]["counts"]["done"] == 1
-    assert result["tickets"]["counts"]["open"] == 0
+    assert result["tickets"]["inventory"]["done"] == 1
+    assert result["tickets"]["inventory"]["open"] == 0
 
 
 def test_mine_includes_historical_participant_and_work_item(conn):
@@ -318,7 +320,7 @@ def test_mine_includes_historical_participant_and_work_item(conn):
     work_items.create_work_item(conn, WorkItemCreate(title="Tracked", jira_key="RW-101", project_id=rw["id"]))
     result = summary.project_summary(conn, "RW", "7d", scope="mine")
     assert {t["key"] for t in result["tickets"]["open"]} == {"RW-101"}
-    assert result["tickets"]["counts"]["done"] == 1
+    assert result["tickets"]["inventory"]["done"] == 1
 
 
 @pytest.mark.parametrize("evidence", ["work_item", "authored_pr"])

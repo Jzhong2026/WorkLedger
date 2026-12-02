@@ -28,6 +28,7 @@ export interface WorkEvent {
   id: number
   event_type: EventType
   occurred_at: string
+  activity_date?: string
   recorded_at: string
   repo: string | null
   pr_number: number | null

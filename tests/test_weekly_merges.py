@@ -34,7 +34,7 @@ def test_weekly_includes_pr_anchors_by_activity_window(conn):
     _anchor(conn, 1, "MERGED", merged_at)                       # 本周合并，创建很久以前
     _anchor(conn, 2, "MERGED", "2026-01-05T00:00:00+00:00")     # 旧合并，不进
     _anchor(conn, 3, "OPEN", merged_at)                          # OPEN uses its latest activity too
-    result = work_review.weekly_review(conn, scope="all")
+    result = work_review.weekly_review(conn, date.today(), scope="all")
     pr_groups = [g for g in result["groups"] if g["title"] == "RW-50"]
     assert pr_groups, "PR should group under its Jira key"
     ids = [e["pr_number"] for g in result["groups"] for e in g["events"] if e.get("pr_number")]
@@ -83,10 +83,10 @@ def test_weekly_ignores_malformed_bitbucket_anchor_outside_window(conn):
         extra_json="{bad json",
     ))
     normal = events.create_event(conn, EventCreate(
-        event_type="manual", occurred_at=datetime.now(UTC), summary="normal event",
+        event_type="manual", occurred_at=datetime.now().astimezone(), summary="normal event",
     ))
 
-    result = work_review.weekly_review(conn, scope="all")
+    result = work_review.weekly_review(conn, date.today(), scope="all")
 
     assert normal["id"] in {e["id"] for g in result["groups"] for e in g["events"]}
     assert all(e["pr_number"] != 999 for g in result["groups"] for e in g["events"])

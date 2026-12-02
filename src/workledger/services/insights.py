@@ -5,6 +5,8 @@ import sqlite3
 from calendar import monthrange
 from collections.abc import Callable
 
+from . import sources
+
 
 def _where(
     scope: dict[str, str | int],
@@ -51,10 +53,10 @@ def get_insights(
     filters = {k: v for k, v in {
         "date_from": date_from, "date_to": date_to, "project_id": project_id,
     }.items() if v is not None}
-    event_where, event_params = _where(filters, "e.occurred_at", "e.project_id")
+    activity = sources.activity_sql("e", local=True)
+    event_where, event_params = _where(filters, activity, "e.project_id")
     mine_sql, mine_params = (None, [])
     if scope == "mine":
-        from . import sources
         mine_sql, mine_params = sources.mine_predicate(conn, alias="e")
         event_where = f"({event_where}) AND {mine_sql}"
         event_params.extend(mine_params)
@@ -75,7 +77,7 @@ def get_insights(
         rows = conn.execute(select_sql.format(where=event_where), event_params)
         return [
             {"label": row["label"], "value": row["value"], "filters": {
-                **filters, "scope": scope, **link_filters(row),
+                **filters, "scope": scope, "date_basis": "activity", **link_filters(row),
             }}
             for row in rows
         ]
@@ -99,7 +101,7 @@ def get_insights(
         lambda row: {"project_id": row["project_id"]},
     )
     by_month = chart(
-        "SELECT substr(e.occurred_at, 1, 7) AS label, COUNT(*) AS value FROM work_events e "
+        f"SELECT substr(({activity}), 1, 7) AS label, COUNT(*) AS value FROM work_events e "
         "WHERE {where} GROUP BY label ORDER BY label",
         lambda row: _month_filters(row["label"], filters),
     )

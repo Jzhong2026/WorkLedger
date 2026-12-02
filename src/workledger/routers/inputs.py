@@ -85,3 +85,4 @@ class NarrativeRequest(WriteInput):
     period: Period = "year"
     model: str | None = None
     scope: Literal["all", "mine"] = "mine"
+    as_of: date | None = None

@@ -3,11 +3,12 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { api, errorMessage, get, post, qs } from '@/api/client'
 import { useAsync } from '@/composables/useAsync'
+import { defaultReviewDate, localDate } from '@/utils/reportDates'
 import { useToast } from '@/stores/toast'
 import type { Accomplishment, Case } from '@/types'
 
 interface Evidence {
-  id: number; summary: string; occurred_at: string; event_type: string; evidence_url: string | null
+  id: number; summary: string; occurred_at: string; activity_local: string; event_type: string; evidence_url: string | null
   actor: string | null; source_agent: string | null; verification_result: string | null; verification_done: boolean
   source?: string
 }
@@ -21,12 +22,10 @@ interface Suggestion {text: string; source_ids: number[]}
 interface Candidates {suggestions: Suggestion[]; coverage: {included: number; total: number}}
 
 const toast = useToast()
-function localDate(date: Date) {
-  return [date.getFullYear(), String(date.getMonth()+1).padStart(2,'0'), String(date.getDate()).padStart(2,'0')].join('-')
-}
-const day = ref(localDate(new Date()))
-const project = ref<number | ''>('')
 const route = useRoute()
+const reference = route.query.as_of || route.query.day
+const day = ref(typeof reference === 'string' ? reference : defaultReviewDate())
+const project = ref<number | ''>('')
 const mine = ref(route.query.scope !== 'all')
 watch(() => route.query.scope, value => { mine.value = value !== 'all' })
 const { data: projects } = useAsync(() => api.listProjects(true))
@@ -50,7 +49,7 @@ watch(scope, () => {
 })
 
 function moveWeek(days: number) {
-  const date = new Date((day.value || localDate(new Date())) + 'T12:00:00')
+  const date = new Date((day.value || defaultReviewDate()) + 'T12:00:00')
   date.setDate(date.getDate() + days)
   day.value = localDate(date)
 }
@@ -80,7 +79,7 @@ async function saveHighlight() {
   saving.value = true
   try {
     await api.createAccomplishment({
-      title: form.title.trim(), event_id: source.id, occurred_at: source.occurred_at,
+      title: form.title.trim(), event_id: source.id, occurred_at: source.activity_local,
       impact: form.impact.trim() || null, impact_evidence_url: source.evidence_url,
       description: 'Source events: ' + form.source_ids.map(id => '#' + id).join(', '),
       is_highlight: true, source_key: 'weekly:' + data.value.start + ':' + [...form.source_ids].sort((a,b) => a-b).join(',') + ':' + form.title.trim(),
@@ -117,7 +116,7 @@ function download() {
   for (const g of report.groups) {
     lines.push('', '### ' + g.title)
     for (const e of g.events) {
-      lines.push('- ' + e.occurred_at.slice(0,10) + ' · #' + e.id + ' ' + e.summary + (e.source ? ' [' + e.source + ']' : ''))
+      lines.push('- ' + e.activity_local.slice(0,10) + ' · #' + e.id + ' ' + e.summary + (e.source ? ' [' + e.source + ']' : ''))
       if (e.verification_result) lines.push('  Verification (' + (e.verification_done ? 'confirmed' : 'pending') + '): ' + e.verification_result)
       if (e.evidence_url) lines.push('  ' + e.evidence_url)
     }
@@ -207,7 +206,7 @@ function download() {
       <ul><li v-for="e in g.events" :key="e.id">
         <RouterLink :to="'/event/'+e.id">{{e.summary || 'Event #'+e.id}}</RouterLink>
         <span v-if="e.source" class="source-badge" :class="`src-${e.source}`">{{ e.source }}</span>
-        <span class="meta"> · {{e.occurred_at.slice(0,10)}} · {{e.actor || e.source_agent || e.event_type}}</span>
+        <span class="meta"> · {{e.activity_local.slice(0,10)}} · {{e.actor || e.source_agent || e.event_type}}</span>
         <p v-if="e.verification_result">{{e.verification_done ? 'Verified' : 'Pending verification'}} · {{e.verification_result}}</p>
       </li></ul>
       <button class="ghost-btn" @click="review(g.events[0].summary,g.events.map(e=>e.id))">Prepare highlight</button>

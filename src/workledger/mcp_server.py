@@ -13,6 +13,7 @@ from .db import DatabaseError, get_connection, init_db
 from .learning_models import LessonCreate, LessonUseCreate
 from .schemas import EventCreate, EventUpdate, TodoCreate, TodoUpdate
 from .services import events, retrospectives, todos
+from .services.reporting import event_window
 from .work_item_models import HandoffCreate, WorkItemCreate
 
 mcp = MCPServer("WorkLedger", instructions=(
@@ -121,15 +122,19 @@ def search_events(
     page: int = 1,
     page_size: int = 20,
     source: str | None = None,
+    period: Literal["week"] | None = None,
+    as_of: date | None = None,
+    scope: Literal["all", "mine"] = "all",
 ) -> str:
     """Search work events by keyword (Chinese/English), repo, PR, Jira, type, source, date range. Returns paginated results.
     source: human|jira|bitbucket; omit for all sources.
     """
     try:
+        date_from, date_to = event_window(period, as_of, date_from, date_to)
         items, total = events.search_events(
             _conn(), q=q, repo=repo, pr_number=pr_number, jira_key=jira_key,
             event_type=event_type, date_from=date_from, date_to=date_to,
-            page=page, page_size=page_size, source=source,
+            page=page, page_size=page_size, source=source, date_basis="activity", scope=scope,
         )
         pages = (total + page_size - 1) // page_size if total else 0
         return json.dumps({"items": items, "total": total, "page": page, "pages": pages}, ensure_ascii=False)
@@ -290,15 +295,19 @@ def record_case(
 @mcp.tool()
 def retrospective(
     period: str = "year", page: int = 1, page_size: int = 100,
-    scope: Literal["all", "mine"] = "mine",
+    scope: Literal["all", "mine"] = "mine", as_of: str | None = None,
 ) -> str:
     """Get a page of accomplishments, cases, and events for week|month|quarter|year|all.
+    as_of: YYYY-MM-DD reference date; returns the period containing it (defaults to today).
     scope: all|mine; defaults to mine, which keeps my events and linked retrospective records.
     """
     try:
         from .services.export import retrospective_page
 
-        result = retrospective_page(_conn(), period, page=page, page_size=page_size, scope=scope)
+        result = retrospective_page(
+            _conn(), period, page=page, page_size=page_size, scope=scope,
+            as_of=date.fromisoformat(as_of) if as_of else None,
+        )
         return json.dumps(result, ensure_ascii=False)
     except _TOOL_ERRORS as e:
         return _err(e)
@@ -506,26 +515,32 @@ def search_semantic(question: str) -> str:
 # --- Export ---
 
 @mcp.tool()
-def export_retrospective(period: str = "year", scope: str = "mine") -> str:
+def export_retrospective(period: str = "year", scope: str = "mine", as_of: str | None = None) -> str:
     """Export Markdown with evidence. period: week|month|quarter|year|all.
+    as_of: YYYY-MM-DD reference date; exports the period containing it (defaults to today).
     scope: all|mine; defaults to mine, which keeps only my work events.
     """
     try:
         from .services import export
-        return export.export_markdown(_conn(), period, scope=scope)
+        return export.export_markdown(
+            _conn(), period, as_of=date.fromisoformat(as_of) if as_of else None, scope=scope,
+        )
     except _TOOL_ERRORS as e:
         return _err(e)
 
 
 @mcp.tool()
-def export_narrative(period: str = "year", scope: str = "mine") -> str:
+def export_narrative(period: str = "year", scope: str = "mine", as_of: str | None = None) -> str:
     """Agent-synthesized prose retrospective grounded in recorded work. Requires agent key. States coverage gaps, no fabrication.
-    period: week|month|quarter|year|all. scope: all|mine; defaults to mine, which keeps only my work events.
+    period: week|month|quarter|year|all. as_of: YYYY-MM-DD reference date (defaults to today).
+    scope: all|mine; defaults to mine, which keeps only my work events.
     """
     try:
         from .agent import synthesize_narrative
         from .services import export
-        md, coverage = export.narrative_input(_conn(), period, scope=scope)
+        md, coverage = export.narrative_input(
+            _conn(), period, as_of=date.fromisoformat(as_of) if as_of else None, scope=scope,
+        )
         result = synthesize_narrative(md, period)
         return json.dumps({**result, "coverage": coverage}, ensure_ascii=False)
     except _TOOL_ERRORS as e:
@@ -535,13 +550,15 @@ def export_narrative(period: str = "year", scope: str = "mine") -> str:
 # --- Insights & evidence ---
 
 @mcp.tool()
-def get_insights(scope: str = "mine") -> str:
+def get_insights(scope: str = "mine", period: Literal["week"] | None = None, as_of: date | None = None,
+                 date_from: str | None = None, date_to: str | None = None) -> str:
     """Aggregated insights: totals, events by type/repo/project/month/source, top root causes, todo status, snapshot count.
     scope: all|mine; defaults to mine, which keeps only my events and linked retrospective records.
     """
     try:
         from .services import insights
-        return json.dumps(insights.get_insights(_conn(), scope=scope), ensure_ascii=False)
+        date_from, date_to = event_window(period, as_of, date_from, date_to)
+        return json.dumps(insights.get_insights(_conn(), scope=scope, date_from=date_from, date_to=date_to), ensure_ascii=False)
     except _TOOL_ERRORS as e:
         return _err(e)
 
@@ -607,13 +624,14 @@ def record_work_handoff(item_id: int, data: HandoffCreate) -> str:
 
 
 @mcp.tool()
-def get_weekly_review(day: date | None = None, project_id: int | None = None, scope: str = "mine") -> str:
+def get_weekly_review(day: date | None = None, project_id: int | None = None, scope: str = "mine",
+                      as_of: date | None = None) -> str:
     """Read a Monday–Sunday report with grouped evidence and retrospective records.
     scope: all|mine; defaults to mine, which keeps only events backed by my identity.
     """
     from .services import work_review
     try:
-        return json.dumps(work_review.weekly_review(_conn(), day, project_id, scope), ensure_ascii=False)
+        return json.dumps(work_review.weekly_review(_conn(), as_of or day, project_id, scope), ensure_ascii=False)
     except _TOOL_ERRORS as e:
         return _err(e)
 
@@ -669,13 +687,16 @@ def sync_bitbucket() -> str:
 
 
 @mcp.tool()
-def get_project_summary(key: str, window: str = "7d", scope: str = "mine") -> str:
+def get_project_summary(key: str, window: str = "7d", scope: str = "mine", as_of: date | None = None) -> str:
     """Read project tickets, PRs, todos, work items, counts and sync freshness.
+    window: 'week' = Monday-Sunday calendar week (same as weekly/export) or 'Nd' rolling days (1-90).
+    tickets.inventory and tickets.counts give current stock. tickets.completed_in_window lists each
+    ticket with an observed completion in the local reporting window, including reopened tickets.
     scope: all|mine; defaults to mine, which keeps only my tickets and PRs.
     """
     from .services import summary
     try:
-        return json.dumps(summary.project_summary(_conn(), key, window, scope), ensure_ascii=False)
+        return json.dumps(summary.project_summary(_conn(), key, window, scope, as_of), ensure_ascii=False)
     except KeyError as e:
         return json.dumps({"error": str(e)})
     except _TOOL_ERRORS as e:

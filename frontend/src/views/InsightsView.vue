@@ -7,6 +7,7 @@ import StatCard from '@/components/StatCard.vue'
 import ChartBox from '@/components/ChartBox.vue'
 import Badge from '@/components/Badge.vue'
 import EmptyState from '@/components/EmptyState.vue'
+import { localDate, reviewWeekDates } from '@/utils/reportDates'
 import type { LabelValue } from '@/types'
 
 const route = useRoute()
@@ -47,13 +48,11 @@ async function apply() {
   }
 }
 
-function localDate(date: Date) {
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${date.getFullYear()}-${month}-${day}`
-}
-
-async function setPeriod(period: 'all' | 'month' | 'quarter' | 'year') {
+async function setPeriod(period: 'all' | 'week' | 'month' | 'quarter' | 'year') {
+  if (period === 'week') {
+    Object.assign(filters, reviewWeekDates())
+    return apply()
+  }
   const today = new Date()
   const month = today.getMonth()
   const firstMonth = { month, quarter: Math.floor(month / 3) * 3, year: 0 }
@@ -85,6 +84,7 @@ function todoLink(row: LabelValue) {
   <form class="form-card insight-filters" @submit.prevent="apply">
     <div class="period-actions" aria-label="Quick date ranges">
       <button type="button" class="ghost-btn" @click="setPeriod('all')">All time</button>
+      <button type="button" class="ghost-btn" @click="setPeriod('week')">This week</button>
       <button type="button" class="ghost-btn" @click="setPeriod('month')">This month</button>
       <button type="button" class="ghost-btn" @click="setPeriod('quarter')">This quarter</button>
       <button type="button" class="ghost-btn" @click="setPeriod('year')">This year</button>

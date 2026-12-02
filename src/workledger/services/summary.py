@@ -4,31 +4,49 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from ..config import settings
+from .reporting import report_week
 from . import jira_import, sources, sync_state
 
 
-def parse_window(window: str) -> int:
+def parse_window(window: str) -> int | None:
+    """Return rolling days, or None for a Monday-based calendar week."""
+    if window.strip().lower() == "week":
+        return None
     match = re.fullmatch(r"(\d+)d", window.strip())
     if not match or not 1 <= int(match.group(1)) <= 90:
-        raise ValueError("Window must look like '7d' (1-90 days).")
+        raise ValueError("Window must be 'week' or look like '7d' (1-90 days).")
     return int(match.group(1))
 
 
-def _ticket(row: sqlite3.Row, item_ids: dict) -> dict:
-    extra = json.loads(row["extra_json"] or "{}")
+def _report_time(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        stamp = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=UTC)
+    return stamp.astimezone()
+
+
+def _ticket(row: sqlite3.Row, item_ids: dict, extra: dict) -> dict:
+    done = jira_import.is_done(extra.get("status_category"), extra.get("status"))
     return {
         "key": row["jira_key"], "summary": row["summary"],
         "status": extra.get("status"), "assignee": extra.get("assignee_name"),
         "updated": extra.get("jira_updated"), "url": extra.get("jira_url"),
         "work_item_id": item_ids.get(row["jira_key"]),
-        "done": jira_import.is_done(extra.get("status_category"), extra.get("status")),
+        "done": done,
+        "completed_at": jira_import.completion_time(extra),
     }
 
 
-def project_summary(conn: sqlite3.Connection, key: str, window: str = "7d", scope: str = "mine") -> dict:
+def project_summary(conn: sqlite3.Connection, key: str, window: str = "7d", scope: str = "mine",
+                    as_of: date | None = None) -> dict:
     """Return project data, defaulting to my tickets and PRs."""
     if scope not in ("all", "mine"):
         raise ValueError("Scope must be 'all' or 'mine'.")
@@ -37,8 +55,15 @@ def project_summary(conn: sqlite3.Connection, key: str, window: str = "7d", scop
     if project is None:
         raise KeyError(f"Project {key.strip().upper()} not found")
     today = date.today()
-    start = (today - timedelta(days=days)).isoformat()
-    today_iso = today.isoformat()
+    if days is None:
+        first, last = report_week(as_of, today=today)
+        start, end = first.isoformat(), last.isoformat()
+        window_meta = {"kind": "calendar_week", "days": 7, "from": start, "to": end}
+    else:
+        anchor = as_of or today
+        start = (anchor - timedelta(days=days)).isoformat()
+        end = anchor.isoformat()
+        window_meta = {"kind": "rolling", "days": days, "from": start, "to": end}
 
     item_ids = {
         row["jira_key"]: row["id"]
@@ -59,13 +84,33 @@ def project_summary(conn: sqlite3.Connection, key: str, window: str = "7d", scop
         ticket_sql += f" AND {mine_sql}"
         ticket_params.extend(mine_params)
     ticket_rows = conn.execute(ticket_sql + " ORDER BY e.jira_key", ticket_params).fetchall()
-    tickets = [_ticket(row, item_ids) for row in ticket_rows]
+    tickets = []
+    changed = []
+    completions = []
+    first_day, last_day = date.fromisoformat(start), date.fromisoformat(end)
+    for row in ticket_rows:
+        extra = json.loads(row["extra_json"] or "{}")
+        ticket = _ticket(row, item_ids, extra)
+        tickets.append(ticket)
+        updated = _report_time(ticket["updated"])
+        if updated and first_day <= updated.date() <= last_day:
+            changed.append(ticket)
+        matches = []
+        for value in [*extra.get("jira_past_completions", []), ticket["completed_at"]]:
+            stamp = _report_time(value)
+            if stamp and first_day <= stamp.date() <= last_day:
+                matches.append((stamp, value))
+        if matches:
+            latest, value = max(matches)
+            completions.append((latest, {**ticket, "completed_at": value}))
+    completions.sort(key=lambda pair: pair[0], reverse=True)
     by_status: dict[str, int] = {}
     for ticket in tickets:
         name = ticket["status"] or "?"
         by_status[name] = by_status.get(name, 0) + 1
     open_tickets = [t for t in tickets if not t["done"]]
-    changed = [t for t in tickets if t["updated"] and start <= t["updated"][:10] <= today_iso]
+    done_tickets = [t for t in tickets if t["done"]]
+    inventory = {"open": len(open_tickets), "done": len(done_tickets), "by_status": by_status}
 
     prs = []
     if key.strip().upper() == settings.sync_bitbucket_project.upper():
@@ -78,8 +123,8 @@ def project_summary(conn: sqlite3.Connection, key: str, window: str = "7d", scop
         ):
             extra = json.loads(row["extra_json"] or "{}")
             state = extra.get("state")
-            updated = (extra.get("bitbucket_updated") or "")[:10]
-            if state != "OPEN" and not (start <= updated <= today_iso):
+            updated = _report_time(extra.get("bitbucket_updated"))
+            if state != "OPEN" and not (updated and first_day <= updated.date() <= last_day):
                 continue
             reviewers = extra.get("reviewers") or []
             mine_review = next(
@@ -109,7 +154,7 @@ def project_summary(conn: sqlite3.Connection, key: str, window: str = "7d", scop
         "LEFT JOIN work_events e ON t.event_id = e.id "
         "LEFT JOIN projects p ON p.id = COALESCE(t.project_id, e.project_id) "
         "WHERE t.status != 'done' AND t.due_date IS NOT NULL AND t.due_date < ? ORDER BY t.due_date",
-        (today_iso,),
+        (today.isoformat(),),
     )]
     project_open = [dict(r) for r in conn.execute(
         "SELECT t.id, t.title, t.status, t.due_date, t.next_followup FROM todos t "
@@ -121,7 +166,7 @@ def project_summary(conn: sqlite3.Connection, key: str, window: str = "7d", scop
         "SELECT t.id, t.title, t.status, t.due_date FROM todos t "
         "LEFT JOIN work_events e ON t.event_id = e.id "
         "WHERE COALESCE(t.project_id, e.project_id) = ? AND t.status != 'done' AND t.due_date=?",
-        (project["id"], today_iso),
+        (project["id"], today.isoformat()),
     )]
     items = [dict(r) for r in conn.execute(
         "SELECT id, title, stage, jira_key, next_step, followup_date, needs_decision FROM work_items "
@@ -130,12 +175,13 @@ def project_summary(conn: sqlite3.Connection, key: str, window: str = "7d", scop
     )]
     return {
         "project": {"id": project["id"], "key": project["key"], "name": project["name"]},
-        "window": {"days": days, "from": start, "to": today_iso},
+        "window": window_meta,
         "scope": scope,
         "generated_at": sync_state.utc_now_iso(),
         "tickets": {
-            "counts": {"open": len(open_tickets), "done": len(tickets) - len(open_tickets), "by_status": by_status},
+            "inventory": inventory, "counts": inventory,
             "open": open_tickets, "changed_in_window": changed,
+            "completed_in_window": [ticket for _, ticket in completions],
         },
         "prs": {"counts": pr_counts, "items": prs},
         "todos": {"overdue_global": overdue, "project_open": project_open, "due_today": due_today},

@@ -13,7 +13,8 @@ from ..db import DatabaseError
 from ..work_item_models import WorkItemCreate
 from . import jira_import, sync_state, work_items
 
-FIELDS = "key,summary,status,issuetype,priority,assignee,parent,created,updated,description"
+FIELDS = ("key,summary,status,issuetype,priority,assignee,parent,created,updated,description,"
+          "statuscategorychangedate,resolutiondate")
 PAGE_SIZE = 100
 MAX_PAGES = 50
 LIMIT = PAGE_SIZE * MAX_PAGES

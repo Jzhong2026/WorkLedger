@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter, type LocationQuery } from 'vue-router'
+import { reviewWeekDates } from '@/utils/reportDates'
 import { api } from '@/api/client'
 import EventCard from '@/components/EventCard.vue'
 import EmptyState from '@/components/EmptyState.vue'
@@ -132,6 +133,11 @@ async function search() {
   }
 }
 
+function selectReviewWeek() {
+  Object.assign(filters, reviewWeekDates())
+  return search()
+}
+
 async function resetFilters() {
   Object.assign(filters, readFilters({}))
   advanced.value = false
@@ -179,6 +185,7 @@ function pageLink(page: number) {
       <span class="field-label">Keywords</span>
       <input v-model="filters.q" name="q" type="search" placeholder="Search in Chinese or English" />
     </label>
+    <div><button type="button" class="ghost-btn" @click="selectReviewWeek">This week</button></div>
     <div class="form-grid-2">
       <label class="field">
         <span class="field-label">Start date</span>

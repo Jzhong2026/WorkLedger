@@ -41,16 +41,29 @@ committed) and restart the server. Sync then also runs in the background every
   A PR observed as MERGED also records an idempotent accomplishment
   (`source_key` `bitbucket-merge:<repo>:pr:<id>`); set
   `SYNC_RECORD_MERGE_ACCOMPLISHMENTS=false` to disable.
-- `GET /api/summary/project?key=RW&window=7d` returns ticket and PR counts, open work items,
-  to-dos, and per-source freshness (`stale`) in one call. It defaults to `scope=mine`; add
-  `scope=all` for the full project. `GET /api/health` reports database status, schema
-  version, and the same freshness.
-- `GET /api/export?period=week` exports Monday–Sunday Markdown (defaults to mine).
-- `GET /api/retrospective?period=week` defaults to mine and groups events by source
+- `GET /api/summary/project?key=RW&window=7d` returns ticket and PR data, open work items,
+  to-dos, and per-source freshness (`stale`) in one call. `tickets.inventory` is the current
+  stock, also available as `tickets.counts`. `tickets.completed_in_window` lists each ticket
+  once with its latest observed completion in the window, including tickets later reopened.
+  The report uses the server's local time zone. Imports preserve completion dates seen in Jira
+  snapshots. Transitions between snapshots are visible only when a snapshot contains their date.
+  `window=week` is the same Monday–Sunday week used by weekly/export;
+  `Nd` is a rolling window. It defaults to `scope=mine`; add `scope=all` for the full project.
+  `GET /api/health` reports database status, schema version, and the same freshness.
+- `GET /api/export?period=week&as_of=YYYY-MM-DD` exports Monday–Sunday Markdown for the
+  period containing that date (defaults to today, scope=mine).
+- `GET /api/retrospective?period=week&as_of=YYYY-MM-DD` defaults to mine and groups events by source
   (`events_by_source`); the web Retrospective page defaults to this week + mine and shows
-  Human / Jira / Bitbucket sections.
+  Human / Jira / Bitbucket sections. Past months, quarters and years cover the entire calendar
+  period in the page, Markdown and narrative exports.
 - `GET /api/work-review/weekly` groups the week's evidence by work item, Jira key, or PR;
-  PRs appear once, in their activity/merge week, even if created earlier.
+  Weekly accepts either `day` or `as_of`. A supplied date selects its Monday–Sunday
+  week. With no reference date, Monday opens the previous complete week and other
+  days open the current week. The same default applies to weekly exports and summaries.
+  `GET /api/insights?period=week` and `GET /api/events?period=week` accept `as_of`
+  for historical weeks. Use the same scope across endpoints for matching event counts.
+  Jira and Bitbucket activity is dated in server local time using the source update,
+  falling back to the recorded occurrence. Events remain paginated.
   `POST /api/work-review/weekly/candidates` drafts AI highlights from the same records.
 - Daily read surfaces default to `scope=mine` (summary, retrospective, export, weekly,
   insights, and discover); explicit `scope=all` keeps full-project views. Mine includes

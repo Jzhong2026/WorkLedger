@@ -164,7 +164,7 @@ values). A background poll syncs both sources every `SYNC_INTERVAL_MINUTES` (def
 |------|---------|
 | `sync_jira` | Refresh project Jira snapshots and auto work items; returns counts and freshness |
 | `sync_bitbucket` | Refresh my PRs (author or reviewer, last 30 days) across configured repos |
-| `get_project_summary` | One-call briefing data: `key` + `window` (e.g. `7d`) → tickets, PRs, todos, items, counts, `stale`; defaults to `scope="mine"`, `scope="all"` for the full project |
+| `get_project_summary` | Returns tickets, PRs, todos, work items and freshness for a project key and window (e.g. `7d`, or `week` for Monday–Sunday). `tickets.inventory` and `tickets.counts` give current stock. `tickets.completed_in_window` includes tickets observed as completed in the local reporting window, even after reopening. Defaults to `scope="mine"`. Use `scope="all"` for the full project. |
 | `get_sync_status` | Last attempt/success, error, and staleness per source |
 
 HTTP equivalents: `POST /api/sync/jira`, `POST /api/sync/bitbucket`, `POST /api/sync` (both),
@@ -212,7 +212,7 @@ give `sync_jira` and `POST /api/sync/jira` generous client timeouts. The Sync ch
 Retrospective, weekly, and export event windows use each event's **activity date**: Jira
 `jira_updated`, Bitbucket `bitbucket_updated`, human `occurred_at`. A MERGED PR therefore
 appears once, in its merge/update week, not also in its creation week. Week exports and the
-weekly review both use Monday–Sunday.
+weekly review both use Monday–Sunday. Omit the anchor on Monday to open the previous complete week. Supply `as_of` (or `day` on weekly review) to select a specific week. Insights and event search accept `period="week"` and use the same local activity dates.
 
 Full-text search indexes Jira keys: `RW-82353` and `82353` both match. Insights and
 `GET /api/events` accept `source=human|jira|bitbucket`; the By source chart links directly

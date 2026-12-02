@@ -196,7 +196,7 @@ def search_events(
         raise ValueError("Scope must be 'all' or 'mine'.")
     if date_basis not in ("occurred_at", "activity"):
         raise ValueError("date_basis must be 'occurred_at' or 'activity'.")
-    date_sql = sources.activity_sql("work_events") if date_basis == "activity" else "occurred_at"
+    date_sql = sources.activity_sql("work_events", local=True) if date_basis == "activity" else "occurred_at"
     if scope == "mine":
         mine_sql, mine_params = sources.mine_predicate(conn)
         conditions.append(mine_sql)
@@ -253,8 +253,9 @@ def search_events(
 
     total = conn.execute(f"SELECT COUNT(*) AS c FROM work_events {where}", params).fetchone()["c"]
     offset = (page - 1) * page_size
+    activity_day = f", substr(({date_sql}), 1, 10) AS activity_date" if date_basis == "activity" else ""
     rows = conn.execute(
-        f"SELECT * FROM work_events {where} ORDER BY {date_sql} DESC, id DESC LIMIT ? OFFSET ?",
+        f"SELECT *{activity_day} FROM work_events {where} ORDER BY {date_sql} DESC, id DESC LIMIT ? OFFSET ?",
         params + [page_size, offset],
     ).fetchall()
     return [_row_to_dict(r) for r in rows], total

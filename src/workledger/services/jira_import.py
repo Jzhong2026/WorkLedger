@@ -52,6 +52,48 @@ def is_done(status_category: str | None, status_name: str | None) -> bool:
     return (status_name or "").strip().lower() in DONE_STATUS_NAMES
 
 
+def completion_time(metadata: dict) -> str | None:
+    if is_done(metadata.get("status_category"), metadata.get("status")):
+        return metadata.get("jira_status_changed_at") or metadata.get("jira_resolved_at")
+    return None
+
+
+def _update_status(metadata: dict, fields: dict) -> None:
+    previous_completion = completion_time(metadata)
+    previous_status = metadata.get("status")
+    previously_done = is_done(metadata.get("status_category"), previous_status)
+    previous_change = metadata.get("jira_status_changed_at")
+    status = fields.get("status")
+    if status:
+        metadata["status"] = status.get("name") or "?"
+        category = (status.get("statusCategory") or {}).get("key")
+        if category:
+            metadata["status_category"] = category
+        elif metadata.get("status") != previous_status:
+            metadata.pop("status_category", None)
+    done = is_done(metadata.get("status_category"), metadata.get("status"))
+    if done != previously_done:
+        # Timestamps omitted from a partial snapshot belong to the previous category.
+        metadata.pop("jira_status_changed_at", None)
+        metadata.pop("jira_resolved_at", None)
+    for field, name in (
+        ("statuscategorychangedate", "jira_status_changed_at"),
+        ("resolutiondate", "jira_resolved_at"),
+    ):
+        if field in fields:
+            stamp = _timestamp(fields.get(field))
+            if stamp is None:
+                metadata.pop(name, None)
+            else:
+                metadata[name] = stamp.isoformat()
+    current_change = metadata.get("jira_status_changed_at")
+    changed_again = previous_change and current_change and previous_change != current_change
+    if previous_completion and (completion_time(metadata) is None or changed_again):
+        history = set(metadata.get("jira_past_completions", []))
+        history.add(previous_completion)
+        metadata["jira_past_completions"] = sorted(history)
+
+
 def _metadata(raw_json: str | None) -> dict:
     if not raw_json:
         return {}
@@ -107,13 +149,10 @@ def _import_issue(
         metadata["jira_created"] = created.isoformat()
     if updated is not None:
         metadata["jira_updated"] = updated.isoformat()
-    for field in ("issuetype", "status", "priority"):
+    for field in ("issuetype", "priority"):
         if field in fields and fields[field] is not None:
             metadata[field] = fields[field].get("name") or "?"
-    if "status" in fields and fields["status"]:
-        category = (fields["status"].get("statusCategory") or {}).get("key")
-        if category:
-            metadata["status_category"] = category
+    _update_status(metadata, fields)
     if "assignee" in fields:
         assignee = fields.get("assignee") or {}
         metadata["assignee_account_id"] = assignee.get("accountId")

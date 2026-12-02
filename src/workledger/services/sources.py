@@ -17,16 +17,21 @@ def event_source(source_agent: str | None) -> str:
     return "human"
 
 
-def activity_sql(alias: str = "") -> str:
+def activity_sql(alias: str = "", *, local: bool = False) -> str:
     """Return the source-backed activity timestamp, falling back to occurrence."""
     p = f"{alias}." if alias else ""
+
+    def timestamp(field: str) -> str:
+        value = f"json_extract({p}extra_json, '$.{field}')"
+        if local:
+            value = f"datetime({value}, 'localtime')"
+        return f"COALESCE({value}, {p}occurred_at)"
+
     return f"""CASE
       WHEN {p}source_agent='jira-import' AND json_valid({p}extra_json)
-           AND json_extract({p}extra_json, '$.jira_updated') IS NOT NULL
-        THEN json_extract({p}extra_json, '$.jira_updated')
+        THEN {timestamp("jira_updated")}
       WHEN {p}source_agent='bitbucket-sync' AND {p}event_type='pr_created' AND json_valid({p}extra_json)
-           AND json_extract({p}extra_json, '$.bitbucket_updated') IS NOT NULL
-        THEN json_extract({p}extra_json, '$.bitbucket_updated')
+        THEN {timestamp("bitbucket_updated")}
       ELSE {p}occurred_at END"""
 
 

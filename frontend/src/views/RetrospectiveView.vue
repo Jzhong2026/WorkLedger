@@ -23,7 +23,7 @@ const scope = ref<typeof scopes[number]>('mine')
 const page = ref(1)
 const pageSize = 100
 
-const reference = route.query.as_of
+const reference = route.query.as_of || route.query.day
 const asOf = ref(typeof reference === 'string' ? reference : defaultReviewDate())
 const reviewAsOf = computed(() => period.value === 'all' ? undefined : asOf.value || undefined)
 const { data, loading, error, run } = useAsync(() =>

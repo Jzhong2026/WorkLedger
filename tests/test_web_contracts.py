@@ -118,19 +118,21 @@ def test_narrative_endpoint_accepts_as_of(client):
     assert "no records" in result.json()["detail"].lower()
 
 
+@pytest.mark.parametrize("reference", ["as_of", "day", "both"])
 @pytest.mark.parametrize(("period", "anchor", "start", "end", "following"), [
     ("month", "2020-02-02", "2020-02-01", "2020-02-29", "2020-03-01"),
     ("quarter", "2020-04-02", "2020-04-01", "2020-06-30", "2020-07-01"),
     ("year", "2020-11-02", "2020-01-01", "2020-12-31", "2021-01-01"),
 ])
 def test_closed_period_includes_last_day_across_page_and_exports(
-    client, monkeypatch, period, anchor, start, end, following,
+    client, monkeypatch, reference, period, anchor, start, end, following,
 ):
     for day, title in ((end, "Last day of period"), (following, "Following period")):
         assert client.post("/api/events", json={
             "event_type": "fix", "occurred_at": f"{day}T12:00:00", "summary": title,
         }).status_code == 201
-    selection = {"period": period, "as_of": anchor}
+    dates = {"as_of": anchor, "day": following} if reference == "both" else {reference: anchor}
+    selection = {"period": period, **dates}
     page = client.get("/api/retrospective", params=selection).json()
     assert (page["date_from"], page["date_to"]) == (start, end)
     assert [event["summary"] for event in page["events"]] == ["Last day of period"]

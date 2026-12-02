@@ -280,11 +280,12 @@ def retrospective(
     page_size: int = Query(100, ge=1, le=100),
     scope: Literal["all", "mine"] = "mine",
     as_of: date | None = None,
+    day: date | None = None,
 ):
     """Read a retrospective page for the period containing as_of (defaults to today)."""
     from ..services.export import retrospective_page
 
-    return retrospective_page(_conn(), period, page=page, page_size=page_size, scope=scope, as_of=as_of)
+    return retrospective_page(_conn(), period, page=page, page_size=page_size, scope=scope, as_of=as_of or day)
 
 
 # --- Agent settings ---
@@ -513,12 +514,13 @@ def search_expanded(data: ExpandedSearchRequest):
 @router.get("/export")
 def export_markdown(
     period: Period = "year", scope: Literal["all", "mine"] = "mine", as_of: date | None = None,
+    day: date | None = None,
 ):
     """Export retrospective Markdown for the period containing as_of, defaulting to my work events."""
     from fastapi.responses import PlainTextResponse
 
     from ..services import export
-    md = export.export_markdown(_conn(), period, as_of=as_of, scope=scope)
+    md = export.export_markdown(_conn(), period, as_of=as_of or day, scope=scope)
     return PlainTextResponse(md, media_type="text/markdown", headers={
         "Content-Disposition": f'attachment; filename="workledger-{period}.md"'
     })
@@ -530,14 +532,15 @@ def export_narrative(data: NarrativeRequest):
     from ..services import export
 
     today = date.today()
+    reference = data.as_of or data.day
     try:
-        md, coverage = export.narrative_input(_conn(), data.period, as_of=data.as_of, today=today, scope=data.scope)
+        md, coverage = export.narrative_input(_conn(), data.period, as_of=reference, today=today, scope=data.scope)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     result = synthesize_narrative(md, data.period, model=data.model)
     if not result.get("ok"):
         raise HTTPException(503, result.get("error") or "Agent unavailable. You can still export Markdown.")
-    date_from, date_to = export.period_range(data.period, as_of=data.as_of, today=today)
+    date_from, date_to = export.period_range(data.period, as_of=reference, today=today)
     return {
         "period": data.period, "date_from": date_from, "date_to": date_to,
         "narrative": result["narrative"], "coverage": coverage,

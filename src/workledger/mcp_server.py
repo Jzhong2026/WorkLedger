@@ -292,13 +292,18 @@ def record_case(
         return _err(e)
 
 
+def _retrospective_date(as_of: str | None, day: str | None) -> date | None:
+    reference = as_of or day
+    return date.fromisoformat(reference) if reference else None
+
+
 @mcp.tool()
 def retrospective(
     period: str = "year", page: int = 1, page_size: int = 100,
-    scope: Literal["all", "mine"] = "mine", as_of: str | None = None,
+    scope: Literal["all", "mine"] = "mine", as_of: str | None = None, day: str | None = None,
 ) -> str:
     """Get a page of accomplishments, cases, and events for week|month|quarter|year|all.
-    as_of: YYYY-MM-DD reference date; returns the period containing it (defaults to today).
+    as_of or day: YYYY-MM-DD reference date; returns the period containing it (defaults to today).
     scope: all|mine; defaults to mine, which keeps my events and linked retrospective records.
     """
     try:
@@ -306,7 +311,7 @@ def retrospective(
 
         result = retrospective_page(
             _conn(), period, page=page, page_size=page_size, scope=scope,
-            as_of=date.fromisoformat(as_of) if as_of else None,
+            as_of=_retrospective_date(as_of, day),
         )
         return json.dumps(result, ensure_ascii=False)
     except _TOOL_ERRORS as e:
@@ -515,31 +520,35 @@ def search_semantic(question: str) -> str:
 # --- Export ---
 
 @mcp.tool()
-def export_retrospective(period: str = "year", scope: str = "mine", as_of: str | None = None) -> str:
+def export_retrospective(
+    period: str = "year", scope: str = "mine", as_of: str | None = None, day: str | None = None,
+) -> str:
     """Export Markdown with evidence. period: week|month|quarter|year|all.
-    as_of: YYYY-MM-DD reference date; exports the period containing it (defaults to today).
+    as_of or day: YYYY-MM-DD reference date; exports the period containing it (defaults to today).
     scope: all|mine; defaults to mine, which keeps only my work events.
     """
     try:
         from .services import export
         return export.export_markdown(
-            _conn(), period, as_of=date.fromisoformat(as_of) if as_of else None, scope=scope,
+            _conn(), period, as_of=_retrospective_date(as_of, day), scope=scope,
         )
     except _TOOL_ERRORS as e:
         return _err(e)
 
 
 @mcp.tool()
-def export_narrative(period: str = "year", scope: str = "mine", as_of: str | None = None) -> str:
+def export_narrative(
+    period: str = "year", scope: str = "mine", as_of: str | None = None, day: str | None = None,
+) -> str:
     """Agent-synthesized prose retrospective grounded in recorded work. Requires agent key. States coverage gaps, no fabrication.
-    period: week|month|quarter|year|all. as_of: YYYY-MM-DD reference date (defaults to today).
+    period: week|month|quarter|year|all. as_of or day: YYYY-MM-DD reference date (defaults to today).
     scope: all|mine; defaults to mine, which keeps only my work events.
     """
     try:
         from .agent import synthesize_narrative
         from .services import export
         md, coverage = export.narrative_input(
-            _conn(), period, as_of=date.fromisoformat(as_of) if as_of else None, scope=scope,
+            _conn(), period, as_of=_retrospective_date(as_of, day), scope=scope,
         )
         result = synthesize_narrative(md, period)
         return json.dumps({**result, "coverage": coverage}, ensure_ascii=False)

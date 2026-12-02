@@ -86,3 +86,4 @@ class NarrativeRequest(WriteInput):
     model: str | None = None
     scope: Literal["all", "mine"] = "mine"
     as_of: date | None = None
+    day: date | None = None

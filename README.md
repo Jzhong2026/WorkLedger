@@ -57,7 +57,8 @@ committed) and restart the server. Sync then also runs in the background every
   Human / Jira / Bitbucket sections. Past months, quarters and years cover the entire calendar
   period in the page, Markdown and narrative exports.
 - `GET /api/work-review/weekly` groups the week's evidence by work item, Jira key, or PR;
-  Weekly accepts either `day` or `as_of`. A supplied date selects its Monday–Sunday
+  Weekly, retrospective, Markdown export and narrative export accept either `day` or `as_of`.
+  When both are supplied, `as_of` takes precedence. A supplied date selects its Monday–Sunday
   week. With no reference date, Monday opens the previous complete week and other
   days open the current week. The same default applies to weekly exports and summaries.
   `GET /api/insights?period=week` and `GET /api/events?period=week` accept `as_of`
